@@ -1,5 +1,7 @@
 // Inline preview player for detected media.
 import { isMaster, parseMaster, parseMedia } from '../hls.js';
+import { parseMpd } from '../mpd.js';
+import { buildInit, createMuxer, isFmp4Init } from '../fmp4mux.js';
 
 const el = (tag, props = {}) => Object.assign(document.createElement(tag), props);
 
@@ -21,6 +23,7 @@ export async function openPreview(box, m) {
   try {
     if (m.kind === 'yt') return previewYt(box, m);
     if (m.kind === 'hls') return await previewHls(box, m);
+    if (m.kind === 'dash') return await previewDash(box, m);
     return previewFile(box, m);
   } catch (e) {
     status(box, 'Preview unavailable — ' + e.message);
@@ -78,7 +81,12 @@ function previewYt(box, m) {
 /* HLS: grab the first ~20 s of the lightest rendition and remux it to MP4 for the <video> element */
 async function previewHls(box, m) {
   const s = status(box, 'Loading preview…');
-  let url = [...m.variants].sort((a, b) => (a.bandwidth || 0) - (b.bandwidth || 0))[0]?.url || m.url;
+  const byBw = [...m.variants].sort((a, b) => (a.bandwidth || 0) - (b.bandwidth || 0));
+  const pickV = byBw.find(v => v.height >= 360) || byBw.find(v => v.height) || byBw[0];
+  let url = pickV?.url || m.url;
+  if (pickV?.audioUrl) { // video + separate audio rendition (fMP4) → merge both for the preview
+    try { return await previewHlsPair(box, s, m, url, pickV.audioUrl); } catch (e) { /* fall back to picture only */ }
+  }
   let text = await (await fetch(url, { credentials: 'include' })).text();
   if (isMaster(text)) { url = parseMaster(text, url).variants.at(-1).url; text = await (await fetch(url, { credentials: 'include' })).text(); }
   const pl = parseMedia(text, url);
@@ -120,4 +128,65 @@ async function getBuf(url, range) {
   const r = await fetch(url, { credentials: 'include', headers: range ? { Range: `bytes=${range.start}-${range.end}` } : undefined });
   if (!r.ok) throw new Error('HTTP ' + r.status);
   return new Uint8Array(await r.arrayBuffer());
+}
+
+/* DASH: first ~20 s of the lightest video + audio representation, merged in the browser */
+async function previewDash(box, m) {
+  const s = status(box, 'Loading preview…');
+  const r = await fetch(m.mpdUrl, { credentials: 'include' });
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  const mpd = parseMpd(await r.text(), m.mpdUrl);
+  if (mpd.drm) throw new Error('DRM protected');
+  const vids = mpd.video.filter(v => /mp4/.test(v.mime));
+  const v = vids.find(x => x.height >= 360 && x.height <= 540) || vids.at(-1) || null;
+  const a = [...mpd.audio].filter(x => /mp4/.test(x.mime)).at(-1) || null;
+  const take = segs => { const out = []; let d = 0; for (const sg of segs) { out.push(sg); d += sg.duration || 0; if (d >= 20) break; } return [out, d]; };
+  const grab = async (t) => {
+    if (!t) return null;
+    if (t.segs[0]?.whole) return null;
+    const [segs, dur] = take(t.segs);
+    const init = t.init ? await getBuf(t.init.url, t.init.range) : null;
+    const parts = []; for (const sg of segs) parts.push(await getBuf(sg.url, sg.range));
+    return { init, parts, dur };
+  };
+  const [vv, aa] = await Promise.all([grab(v), grab(a)]);
+  let blob, dur = 0;
+  if (vv && vv.init && isFmp4Init(vv.init) && (!aa || (aa.init && isFmp4Init(aa.init)))) {
+    const mx = createMuxer();
+    const out = [mx.init(aa ? buildInit(vv.init, aa.init) : vv.init)];
+    vv.parts.forEach(p => out.push(aa ? mx.segment(p, 1) : p));
+    if (aa) aa.parts.forEach(p => out.push(mx.segment(p, 2)));
+    blob = new Blob(out, { type: 'video/mp4' }); dur = vv.dur;
+  } else if (aa && aa.init) {
+    blob = new Blob([aa.init, ...aa.parts], { type: 'audio/mp4' }); dur = aa.dur;
+  } else throw new Error('this stream format can\'t be previewed');
+  const src = URL.createObjectURL(blob);
+  s.remove();
+  const el2 = blob.type.startsWith('audio') ? el('audio', { controls: true, autoplay: true, src }) : el('video', { controls: true, autoplay: true, src, poster: m.thumbnail || '' });
+  el2.dataset.blob = src;
+  box.append(el2, el('div', { className: 'pv-status', textContent: `Preview: first ${Math.round(dur)} s${v ? ' at ' + (v.height ? v.height + 'p' : 'low quality') : ''}` }));
+}
+
+async function firstSegs(url, secs = 20) {
+  let text = await (await fetch(url, { credentials: 'include' })).text();
+  const pl = parseMedia(text, url);
+  if (!pl.fmp4 || pl.segments[0]?.key) throw new Error('not fMP4');
+  const out = []; let d = 0;
+  for (const sg of pl.segments) { out.push(sg); d += sg.duration; if (d >= secs) break; }
+  const init = await getBuf(pl.segments[0].map.url, pl.segments[0].map.range);
+  const parts = []; for (const sg of out) parts.push(await getBuf(sg.url, sg.range));
+  return { init, parts, dur: d };
+}
+async function previewHlsPair(box, s, m, vUrl, aUrl) {
+  const [v, a] = await Promise.all([firstSegs(vUrl), firstSegs(aUrl)]);
+  if (!isFmp4Init(v.init) || !isFmp4Init(a.init)) throw new Error('not fMP4');
+  const mx = createMuxer();
+  const out = [mx.init(buildInit(v.init, a.init))];
+  v.parts.forEach(p => out.push(mx.segment(p, 1)));
+  a.parts.forEach(p => out.push(mx.segment(p, 2)));
+  const src = URL.createObjectURL(new Blob(out, { type: 'video/mp4' }));
+  s.remove();
+  const el2 = el('video', { controls: true, autoplay: true, src, poster: m.thumbnail || '' });
+  el2.dataset.blob = src;
+  box.append(el2, el('div', { className: 'pv-status', textContent: `Preview: first ${Math.round(v.dur)} s with sound` }));
 }

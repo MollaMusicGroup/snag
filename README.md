@@ -1,7 +1,17 @@
-# Snag — Media Downloader (v1.2.1)
+# Snag — Media Downloader (v1.3)
 
 Install: unzip → chrome://extensions → Developer mode → "Load unpacked" → pick this folder
 (if you had v1.0 loaded, remove it first or click its reload ↻ button after replacing the folder).
+
+## New in 1.3
+- **DASH (.mpd) streams**, up to 4K — the format many movie / watch-along sites use for their top qualities.
+- **4K with separate audio** (DASH, and HLS with an audio track) is merged into ONE MP4 while it downloads —
+  no re-encoding, constant memory, works for multi-GB films.
+- Stream playlists are now read from inside the page (with the site's cookies/referrer), so Snag sees the same
+  qualities the player gets.
+- Large in-browser saves are kept as disk-backed chunks instead of one block of RAM.
+- Audio-only "variants" no longer show up as a video quality; previews of split audio/video streams now have sound.
+- Toolbar badge count now matches the list.
 
 ## Fixed in 1.2.1
 - Audio downloads were saved as .mp4 on macOS/Windows (wrong file type sent to Chrome) — now .opus / .mp3 / .flac / .wav / .m4a.

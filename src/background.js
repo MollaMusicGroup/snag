@@ -38,7 +38,8 @@ async function getMedia(tabId) {
 }
 async function setMedia(tabId, list) {
   await chrome.storage.session.set({ [mediaKey(tabId)]: list });
-  const n = list.filter(i => !i.hidden).length;
+  const minB = ((await getSettings()).minSizeKB || 0) * 1024;
+  const n = list.filter(i => !i.hidden && (i.kind !== 'file' || !i.size || i.size >= (i.isAudio ? Math.min(minB, 30 * 1024) : minB))).length;
   chrome.action.setBadgeText({ tabId, text: n ? String(n) : '' }).catch(() => {});
   chrome.action.setBadgeBackgroundColor({ tabId, color: '#6366f1' }).catch(() => {});
 }
@@ -58,6 +59,10 @@ chrome.webRequest.onHeadersReceived.addListener(details => {
   if (SKIP_HOSTS.test(host)) return;
 
   const mime = (header(responseHeaders, 'content-type') || '').toLowerCase();
+  if (/dash\+xml/.test(mime) || /\.mpd(?:$|[?#])/i.test(url)) {
+    if (markSeen(tabId, url)) addDashItem(tabId, url, details.timeStamp, details.frameId, [details.documentId, details.parentDocumentId].filter(Boolean));
+    return;
+  }
   const isHls = HLS_MIME.test(mime) || HLS_EXT.test(url);
   if (!isHls) {
     if (SKIP_MIME.test(mime) || SEGMENT_EXT.test(url)) return;
@@ -72,7 +77,7 @@ chrome.webRequest.onHeadersReceived.addListener(details => {
     addFileItem(tabId, { url: key, ext, mime, size, ts: details.timeStamp, docs: [details.documentId, details.parentDocumentId].filter(Boolean) });
   } else {
     if (!markSeen(tabId, url)) return;
-    addHlsItem(tabId, url, details.timeStamp, null, [details.documentId, details.parentDocumentId].filter(Boolean));
+    addHlsItem(tabId, url, details.timeStamp, null, [details.documentId, details.parentDocumentId].filter(Boolean), details.frameId);
   }
 }, { urls: ['<all_urls>'], types: ['media', 'xmlhttprequest', 'other', 'object', 'sub_frame'] }, ['responseHeaders']);
 
@@ -139,9 +144,55 @@ async function fetchText(url) {
   return r.text();
 }
 
-async function addHlsItem(tabId, url, ts = Date.now(), extra = null, docs = []) {
+// Fetch a manifest the way the page's own player does (its cookies, referrer and origin) — some sites hand
+// outside requests a reduced quality list. Falls back to a plain extension fetch.
+async function pageFetchText(tabId, frameId, url) {
+  try {
+    const run = chrome.scripting.executeScript({
+      target: { tabId, frameIds: [frameId || 0] }, world: 'MAIN',
+      func: async u => { try { const r = await fetch(u, { credentials: 'include' }); return r.ok ? await r.text() : null; } catch { return null; } },
+      args: [url]
+    });
+    const [r] = await Promise.race([run, new Promise(res => setTimeout(() => res([]), 5000))]);
+    if (r?.result) return r.result;
+  } catch {}
+  return fetchText(url);
+}
+
+async function addDashItem(tabId, url, ts, frameId, docs) {
   let text;
-  try { text = await fetchText(url); } catch { return; }
+  try { text = await pageFetchText(tabId, frameId, url); } catch { return; }
+  if (!/<MPD[\s>]/.test(text)) return;
+  await ensureOffscreen();
+  const r = await chrome.runtime.sendMessage({ target: 'offscreen', type: 'parse-mpd', text, url });
+  if (!r?.ok) return;
+  const m = r.mpd;
+  if (!m.video.length && !m.audio.length) return;
+  const info = await tabInfo(tabId);
+  const thumbnail = await pageThumb(tabId);
+  const vlabel = v => `${v.height ? v.height + 'p' : Math.round(v.bandwidth / 1000) + ' kbps'}${v.fps > 30 ? Math.round(v.fps) : ''}`;
+  const item = {
+    id: crypto.randomUUID(), tabId, kind: 'dash', url, mpdUrl: url, ts, docs, thumbnail,
+    title: info.title, pageUrl: info.pageUrl, favicon: info.favicon, site: hostOf(info.pageUrl || url),
+    duration: m.live ? 0 : m.duration, live: m.live, drm: m.drm,
+    video: m.video.map(v => ({ ...v, label: vlabel(v), codec: codecName(v.codecs) })),
+    audio: m.audio.map(a => ({ ...a, codec: codecName(a.codecs) }))
+  };
+  const v0 = item.video[0], a0 = item.audio[0];
+  item.quality = v0?.label || 'audio';
+  item.ext = v0 ? (/webm/.test(v0.mime) ? 'webm' : 'mp4') : 'm4a';
+  item.size = (v0?.estSize || 0) + (a0?.estSize || 0) || null; item.sizeApprox = true;
+  item.isAudio = !v0;
+  await withTab(tabId, async () => {
+    const list = await getMedia(tabId);
+    if (list.some(i => i.url === url)) return;
+    list.unshift(item); await setMedia(tabId, list);
+  });
+}
+
+async function addHlsItem(tabId, url, ts = Date.now(), extra = null, docs = [], frameId = 0) {
+  let text;
+  try { text = await pageFetchText(tabId, frameId, url); } catch { return; }
   if (!text.includes('#EXTM3U')) return;
   const info = await tabInfo(tabId);
   const thumbnail = await pageThumb(tabId);
@@ -151,12 +202,18 @@ async function addHlsItem(tabId, url, ts = Date.now(), extra = null, docs = []) 
   };
 
   if (isMaster(text)) {
-    const { variants, media } = parseMaster(text, url);
-    if (!variants.length) return;
+    const parsed = parseMaster(text, url);
+    const media = parsed.media;
+    const variants = parsed.variants.filter(v => !v.audioOnly);
+    // audio-only variants become audio choices (unless the same URL is already an audio rendition)
+    parsed.variants.filter(v => v.audioOnly && !media.some(m => m.url === v.url))
+      .forEach(v => media.push({ type: 'AUDIO', groupId: '_variant', name: `${Math.round(v.bandwidth / 1000)} kbps`, language: '', isDefault: false, url: v.url }));
+    if (!variants.length && !media.length) return;
+    if (!variants.length) variants.push(...parsed.variants);
     const childUrls = new Set([...variants.map(v => v.url), ...media.filter(m => m.url).map(m => m.url)]);
     childUrls.forEach(u => markSeen(tabId, u));
     let pl = null;
-    try { pl = parseMedia(await fetchText(variants[0].url), variants[0].url); } catch {}
+    try { pl = parseMedia(await pageFetchText(tabId, frameId, variants[0].url), variants[0].url); } catch {}
     const dur = pl?.totalDuration || 0;
     const audioFor = g => { const a = media.filter(m => m.type === 'AUDIO' && m.groupId === g && m.url); return (a.find(m => m.isDefault) || a[0])?.url || null; };
     const item = {
@@ -430,6 +487,15 @@ async function startDownload(item, opts) {
     quality = v ? `${v.label}` : `audio ${Math.round((a?.bitrate || 0) / 1000)}k`;
     ext = v ? muxExt(v.codecs, a?.codecs) : (audioExtFor(audioFormat, a?.codecs) || 'm4a');
     total = (src.videoSize || 0) + (src.audioSize || 0) || null;
+  } else if (item.kind === 'dash') {
+    const a = item.audio.find(x => x.id === opts.audioRep) || item.audio[0];
+    const v = mode === 'video' ? (item.video.find(x => x.id === opts.videoRep) || item.video[0]) : null;
+    if (!a && !v) throw new Error('No downloadable streams');
+    src = { mpdUrl: item.mpdUrl, videoRep: v?.id ?? null, audioRep: a?.id ?? null, videoCodecs: v?.codecs || '', audioCodecs: a?.codecs || '',
+            videoMime: v?.mime || '', audioMime: a?.mime || '' };
+    quality = v ? v.label : 'audio';
+    ext = v ? (/webm/.test(v.mime) ? 'webm' : 'mp4') : (audioExtFor(audioFormat, a?.codecs) || 'm4a');
+    total = (v?.estSize || 0) + (a?.estSize || 0) || null; totalApprox = true;
   } else if (item.kind === 'hls') {
     const variant = item.variants.find(v => v.url === opts.variantUrl) || item.variants[0];
     const rendition = opts.audioOnlyUrl ? item.audioOnly.find(x => x.url === opts.audioOnlyUrl) : null;
@@ -450,7 +516,7 @@ async function startDownload(item, opts) {
   if (target === 'ask') { target = 'downloads'; saveAs = true; }
   const folder = opts.folder ?? folderFor(s, item.site || '');
   // FFmpeg is needed for YouTube (separate audio/video), audio extraction/conversion, or the extra audio copy
-  const needsFF = item.kind === 'yt' || mode === 'audio' && (audioFormat !== 'original' || !item.isAudio) || alsoAudio
+  const needsFF = item.kind === 'yt' || item.kind === 'dash' || mode === 'audio' && (audioFormat !== 'original' || !item.isAudio) || alsoAudio
     || (item.kind === 'hls' && !!src.audioUrl);
   const job = {
     id: crypto.randomUUID(), kind: item.kind, state: 'queued', createdAt: Date.now(), ...src,

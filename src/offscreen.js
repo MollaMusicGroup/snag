@@ -1,6 +1,8 @@
 import { isMaster, parseMaster, parseMedia } from './hls.js';
 import { getDirHandle, dirPermission, uniqueFile } from './fsdir.js';
 import { makeAudio, mux, abortFF, FF_LIMIT } from './ff.js';
+import { parseMpd } from './mpd.js';
+import { buildInit, createMuxer, isFmp4Init } from './fmp4mux.js';
 
 const ctls = new Map(); // jobId -> controller
 
@@ -57,6 +59,14 @@ async function solveChallenges(playerUrl, n, sig) {
 
 chrome.runtime.onMessage.addListener((msg, _s, reply) => {
   if (msg.target !== 'offscreen') return;
+  if (msg.type === 'parse-mpd') {
+    try {
+      const m = parseMpd(msg.text, msg.url);
+      const strip = r => ({ id: r.id, mime: r.mime, codecs: r.codecs, bandwidth: r.bandwidth, width: r.width, height: r.height, fps: r.fps, lang: r.lang, estSize: r.estSize, segCount: r.segs.length });
+      reply({ ok: true, mpd: { duration: m.duration, live: m.live, drm: m.drm, video: m.video.map(strip), audio: m.audio.map(strip) } });
+    } catch (e) { reply({ ok: false, error: e.message }); }
+    return;
+  }
   if (msg.type === 'yt-solve') {
     solveChallenges(msg.playerUrl, msg.n || [], msg.sig || []).then(r => reply({ ok: true, ...r }), e => reply({ ok: false, error: e.message }));
     return true;
@@ -118,13 +128,16 @@ async function openSink(job) {
     }
     job.target = 'downloads-fallback';
   }
-  let chunks = [], mime = 'video/mp4';
+  // Each write becomes its own Blob: the bytes move into Chrome's blob storage (which spills to disk),
+  // so multi-GB results don't have to fit in this page's memory.
+  let parts = [], pending = [], pendingBytes = 0, mime = 'video/mp4';
+  const flush = () => { if (pending.length) { parts.push(new Blob(pending)); pending = []; pendingBytes = 0; } };
   return {
     kind: 'memory',
-    async open(ext) { chunks = []; mime = MIME[ext] || 'application/octet-stream'; },
-    write: b => { chunks.push(b); },
-    async close() { const blob = new Blob(chunks, { type: mime }); chunks = []; return { blobUrl: URL.createObjectURL(blob), size: blob.size }; },
-    async discard() { chunks = []; }
+    async open(ext) { parts = []; pending = []; pendingBytes = 0; mime = MIME[ext] || 'application/octet-stream'; },
+    write: b => { pending.push(b); pendingBytes += b.byteLength; if (pendingBytes > 16 * 1024 * 1024) flush(); },
+    async close() { flush(); const blob = new Blob(parts, { type: mime }); parts = []; return { blobUrl: URL.createObjectURL(blob), size: blob.size }; },
+    async discard() { parts = []; pending = []; }
   };
 }
 
@@ -377,6 +390,143 @@ async function fetchCover(url) {
   try { const r = await fetch(url); if (!r.ok) return null; return new Uint8Array(await r.arrayBuffer()); } catch { return null; }
 }
 
+/* ───────── segmented tracks (DASH reps, HLS media playlists) → streamed + merged ───────── */
+
+async function* orderedFetch(segs, c, rep, conc = 6) {
+  const inflight = new Map();
+  let next = 0;
+  const start = i => {
+    const s = segs[i];
+    inflight.set(i, (async () => {
+      const raw = s.whole ? await fetchAll(s.url, c, rep, { setTotal: false }) : await fetchBuf(s.url, c, s.range);
+      if (!s.whole) rep.st.received += raw.byteLength;
+      return s.key ? decrypt(raw, s, c) : raw;
+    })());
+  };
+  for (let i = 0; i < segs.length; i++) {
+    while (next < segs.length && next < i + conc) start(next++);
+    const buf = await inflight.get(i);
+    inflight.delete(i);
+    rep.st.segDone = (rep.st.segDone || 0) + 1;
+    rep.tick();
+    yield buf;
+  }
+}
+
+async function dashTracks(job) {
+  const r = await fetch(job.mpdUrl, { credentials: 'include' });
+  if (!r.ok) throw new Error('manifest HTTP ' + r.status);
+  const m = parseMpd(await r.text(), job.mpdUrl);
+  if (m.drm) throw new Error('This stream is DRM-protected and cannot be downloaded.');
+  const pick = (list, id) => id == null ? null : (list.find(x => x.id === id) || null);
+  const v = pick(m.video, job.videoRep), a = pick(m.audio, job.audioRep);
+  const t = x => x && { init: x.init, segs: x.segs, codecs: x.codecs, mime: x.mime };
+  return { video: job.mode === 'video' ? t(v) : null, audio: t(a) };
+}
+
+async function hlsTrack(url, c) {
+  let text = await (await fetch(url, { credentials: 'include', signal: c.abort.signal })).text();
+  if (isMaster(text)) { url = parseMaster(text, url).variants[0].url; text = await (await fetch(url, { credentials: 'include' })).text(); }
+  const pl = parseMedia(text, url);
+  if (pl.drm) throw new Error('This stream is DRM-protected and cannot be downloaded.');
+  return { init: pl.segments[0]?.map ? { url: pl.segments[0].map.url, range: pl.segments[0].map.range } : null,
+           segs: pl.segments, fmp4: pl.fmp4, live: pl.live, codecs: '', mime: pl.fmp4 ? 'video/mp4' : 'video/mp2t' };
+}
+
+async function referHosts(job, tracks) {
+  const hosts = new Set();
+  for (const t of Object.values(tracks)) if (t) for (const s of [t.init, ...t.segs.slice(0, 2)]) if (s?.url) try { hosts.add(new URL(s.url).hostname); } catch {}
+  await send({ type: 'referer-hosts', jobId: job.id, hosts: [...hosts], pageUrl: job.pageUrl });
+}
+
+async function runSegmented(job, settings, c, rep, sink, tracks, notes) {
+  await referHosts(job, tracks);
+  const conc = Math.max(1, Math.min(16, settings.concurrency | 0 || 6));
+  const meta = { title: job.title, artist: job.author || '', comment: job.pageUrl };
+  const conv = label => p => { rep.st.phase = 'converting'; rep.st.phaseLabel = label; rep.st.convertPct = p; rep.tick(); };
+  const written = [];
+  rep.st.segTotal = (tracks.video?.segs.length || 0) + (tracks.audio?.segs.length || 0);
+  rep.st.segDone = 0;
+
+  // 1) audio first (small) — kept in memory for interleaving and for the audio file
+  let audioInit = null, audioSegs = [];
+  if (tracks.audio) {
+    rep.st.phase = 'audio';
+    if (tracks.audio.init) audioInit = await fetchBuf(tracks.audio.init.url, c, tracks.audio.init.range);
+    for await (const b of orderedFetch(tracks.audio.segs, c, rep, conc)) audioSegs.push(b);
+  }
+
+  // 2) video, streamed straight to the output and merged with the audio on the fly
+  if (tracks.video) {
+    rep.st.phase = 'video';
+    const videoInit = tracks.video.init ? await fetchBuf(tracks.video.init.url, c, tracks.video.init.range) : null;
+    const canMux = videoInit && isFmp4Init(videoInit) && (!tracks.audio || (audioInit && isFmp4Init(audioInit)));
+    if (canMux) {
+      c.converting = false;
+      await sink.open('mp4');
+      const mx = createMuxer();
+      await sink.write(mx.init(tracks.audio ? buildInit(videoInit, audioInit) : videoInit));
+      const nV = tracks.video.segs.length, nA = audioSegs.length;
+      let k = 0, ai = 0;
+      for await (const b of orderedFetch(tracks.video.segs, c, rep, conc)) {
+        await sink.write(tracks.audio ? mx.segment(b, 1) : b);
+        k++;
+        if (tracks.audio) { const upto = Math.floor(k / nV * nA); while (ai < upto) await sink.write(mx.segment(audioSegs[ai++], 2)); }
+      }
+      while (tracks.audio && ai < nA) await sink.write(mx.segment(audioSegs[ai++], 2));
+      written.push({ ext: 'mp4', suffix: '', result: await sink.close(), main: true });
+    } else {
+      // WebM / MPEG-TS / non-fragmented: collect, then merge with FFmpeg if it fits in memory
+      const vParts = videoInit ? [videoInit] : [];
+      for await (const b of orderedFetch(tracks.video.segs, c, rep, conc)) vParts.push(b);
+      const videoData = concat(vParts);
+      const vExt = /webm/.test(tracks.video.mime) ? 'webm' : /mp2t/.test(tracks.video.mime) ? 'ts' : 'mp4';
+      let out;
+      if (tracks.audio) {
+        const audioData = concat([...(audioInit ? [audioInit] : []), ...audioSegs]);
+        const aExt = /webm/.test(tracks.audio.mime) ? 'webm' : 'm4a';
+        if (videoData.byteLength + audioData.byteLength <= FF_LIMIT) {
+          c.converting = true;
+          out = await mux(videoData, audioData.slice(), { ext: vExt === 'webm' && aExt === 'webm' ? 'webm' : 'mkv', meta, vExt, aExt, progress: conv('Merging video + audio') });
+          c.converting = false;
+        } else {
+          notes.push('Too large to merge in the browser — saved video and audio as separate files');
+          out = { data: videoData, ext: vExt };
+        }
+      } else out = { data: videoData, ext: vExt };
+      await sink.open(out.ext); await sink.write(out.data);
+      written.push({ ext: out.ext, suffix: '', result: await sink.close(), main: true });
+    }
+  }
+
+  // 3) audio file (audio-only download, or the "also save audio" copy)
+  if (tracks.audio && (job.mode === 'audio' || job.alsoAudio)) {
+    const audioData = concat([...(audioInit ? [audioInit] : []), ...audioSegs]);
+    audioSegs = [];
+    const inExt = /webm/.test(tracks.audio.mime) ? 'webm' : 'm4a';
+    let out;
+    if (audioData.byteLength <= FF_LIMIT) {
+      try {
+        c.converting = true;
+        const cover = settings.embedCover ? await fetchCover(job.thumbnail) : null;
+        const label = FMT_LABEL[job.audioFormat] || 'audio';
+        out = await makeAudio(audioData, { format: job.audioFormat, meta, cover, inExt, progress: conv(job.audioFormat === 'original' ? 'Saving audio' : 'Converting to ' + label) });
+        c.converting = false;
+      } catch (e) { notes.push('Audio conversion failed: ' + e.message); }
+    }
+    if (!out) out = { data: audioData, ext: inExt === 'webm' ? 'weba' : 'm4a' };
+    const isMain = job.mode === 'audio';
+    const mainExt = written.find(w => w.main)?.ext;
+    const suffix = !isMain && out.ext === mainExt ? ' (audio)' : '';
+    await sink.open(out.ext, suffix);
+    await sink.write(out.data);
+    written.push({ ext: out.ext, suffix, result: await sink.close(), main: isMain });
+  }
+  // main output last (its completion marks the job done)
+  written.sort((a, b) => a.main - b.main);
+  return finish(job, sink, rep, written, notes);
+}
+
 /* ───────── job runner ───────── */
 
 const FMT_LABEL = { wav: 'WAV', flac: 'FLAC', mp3: 'MP3 320', original: 'audio' };
@@ -401,6 +551,15 @@ async function run(job, settings) {
         outputs.push({ ...(await downloadTrack(job.url, job, settings, c, rep, sink, { audio: isAudio })), suffix: '' });
       }
       return finish(job, sink, rep, outputs, notes);
+    }
+
+    if (job.kind === 'dash') return await runSegmented(job, settings, c, rep, sink, await dashTracks(job), notes);
+    if (job.kind === 'hls' && job.audioUrl && !job.urlIsAudio) {
+      const [vt, at] = await Promise.all([hlsTrack(job.url, c), hlsTrack(job.audioUrl, c)]);
+      if (vt.fmp4 && at.fmp4 && !vt.live) {
+        at.mime = 'audio/mp4';
+        return await runSegmented(job, settings, c, rep, sink, { video: job.mode === 'video' ? vt : null, audio: at }, notes);
+      }
     }
 
     /* ── 1. get the source bytes ── */

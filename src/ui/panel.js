@@ -57,6 +57,7 @@ function visibleMedia() {
 
 function badgeFor(m) {
   if (m.kind === 'yt') return ['YT', 'yt'];
+  if (m.kind === 'dash') return [m.live ? 'LIVE' : 'DASH', m.live ? 'live' : 'hls'];
   if (m.live) return ['LIVE', 'live'];
   if (m.kind === 'hls') return ['HLS', 'hls'];
   if (m.isAudio) return [m.ext.toUpperCase(), 'audio'];
@@ -78,6 +79,12 @@ function choices(m) {
       label: `${v.label}${v.hdr ? ' HDR' : ''} · ${v.codec}`, size: (v.size || 0) + (a0?.size || 0) || null }));
     m.audio.forEach((a, i) => out.push({ value: 'a:' + a.itag, mode: 'audio', audioItag: a.itag,
       label: `Audio only · ${a.codec} ${kbps(a.bitrate)}${a.lang ? ' · ' + a.lang : ''}${i === 0 ? ' (best)' : ''}`, size: a.size }));
+  } else if (m.kind === 'dash') {
+    const a0 = m.audio[0];
+    m.video.forEach(v => out.push({ value: 'dv:' + v.id, mode: 'video', videoRep: v.id, audioRep: a0?.id,
+      label: `${v.label} · ${v.codec}`, size: (v.estSize || 0) + (a0?.estSize || 0) || null, approx: true }));
+    m.audio.forEach((a, i) => out.push({ value: 'da:' + a.id, mode: 'audio', audioRep: a.id,
+      label: `Audio only · ${a.codec} ${kbps(a.bandwidth)}${a.lang ? ' · ' + a.lang : ''}${i === 0 ? ' (best)' : ''}`, size: a.estSize, approx: true }));
   } else if (m.kind === 'hls') {
     m.variants.forEach(v => out.push({ value: 'h:' + v.url, mode: 'video', variantUrl: v.url,
       label: v.label + (v.audioUrl ? ' (+ separate audio)' : ''), size: v.estSize, approx: true }));
@@ -104,10 +111,11 @@ function outExt(m, ch, fmt) {
   if (ch.mode === 'audio') {
     if (fmt !== 'original') return fmt;
     if (m.kind === 'yt') { const a = m.audio.find(x => x.itag === ch.audioItag); return a?.codec === 'Opus' ? 'opus' : 'm4a'; }
+    if (m.kind === 'dash') { const a = m.audio.find(x => x.id === ch.audioRep); return a?.codec === 'Opus' ? 'opus' : 'm4a'; }
     if (m.isAudio) return m.ext;
     return 'm4a';
   }
-  if (m.kind === 'yt') return m.ext;
+  if (m.kind === 'yt' || m.kind === 'dash') return m.ext;
   if (m.kind === 'hls') return settings.hlsToMp4 ? 'mp4' : 'ts';
   return m.ext;
 }
@@ -249,13 +257,13 @@ function wireMediaCard(card, m0) {
     if (opened && !quick) {
       const ch = currentChoice(m, card);
       opts = {
-        mode: ch.mode, videoItag: ch.videoItag, audioItag: ch.audioItag, variantUrl: ch.variantUrl, audioOnlyUrl: ch.audioOnlyUrl,
+        mode: ch.mode, videoItag: ch.videoItag, audioItag: ch.audioItag, variantUrl: ch.variantUrl, audioOnlyUrl: ch.audioOnlyUrl, videoRep: ch.videoRep, audioRep: ch.audioRep,
         audioFormat: $('.af', card).value, alsoAudio: ch.mode === 'video' && $('.also', card).checked,
         filename: $('.fname', card).value.trim(), folder: sanitizeFolder($('.folder', card).value), target: $('.target', card).value
       };
     } else {
       const ch = defaultChoice(m, audio || settings.defaultMode === 'audio');
-      opts = { mode: ch.mode, videoItag: ch.videoItag, audioItag: ch.audioItag, variantUrl: ch.variantUrl, audioOnlyUrl: ch.audioOnlyUrl };
+      opts = { mode: ch.mode, videoItag: ch.videoItag, audioItag: ch.audioItag, variantUrl: ch.variantUrl, audioOnlyUrl: ch.audioOnlyUrl, videoRep: ch.videoRep, audioRep: ch.audioRep };
     }
     if (!(await ensureDiskAccess(opts.target || settings.target))) opts.target = 'downloads';
     const job = await send({ type: 'download', item: m, opts });
@@ -284,7 +292,7 @@ $('#btn-all').onclick = async () => {
   if (!(await ensureDiskAccess(settings.target))) { /* falls back to Downloads */ }
   for (const m of visibleMedia().filter(m => !m.hidden && !m.drm && !m.live && !(m.kind === 'yt' && !m.audio.length && !m.video.length))) {
     const ch = defaultChoice(m, settings.defaultMode === 'audio');
-    const job = await send({ type: 'download', item: m, opts: { mode: ch.mode, videoItag: ch.videoItag, audioItag: ch.audioItag, variantUrl: ch.variantUrl, audioOnlyUrl: ch.audioOnlyUrl } });
+    const job = await send({ type: 'download', item: m, opts: { mode: ch.mode, videoItag: ch.videoItag, audioItag: ch.audioItag, variantUrl: ch.variantUrl, audioOnlyUrl: ch.audioOnlyUrl, videoRep: ch.videoRep, audioRep: ch.audioRep } });
     if (!job?.error) await send({ type: 'hideMedia', tabId, id: m.id });
   }
   toast('All downloads started'); show('jobs');

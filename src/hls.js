@@ -28,7 +28,9 @@ export function parseMaster(text, baseUrl) {
           width: w || 0, height: h || 0,
           codecs: a.CODECS || '',
           audioGroup: a.AUDIO || null,
-          fps: Number(a['FRAME-RATE']) || 0
+          fps: Number(a['FRAME-RATE']) || 0,
+          // CODECS lists only audio → this "variant" is an audio-only stream
+          audioOnly: !!a.CODECS && !/(avc|hvc|hev|av01|vp0?9|vp8|dvh|dva|mp4v)/i.test(a.CODECS) && !a.RESOLUTION
         });
         i = j;
       }
@@ -43,7 +45,9 @@ export function parseMaster(text, baseUrl) {
   // de-dupe identical urls, sort best first
   const seen = new Set();
   const uniq = variants.filter(v => !seen.has(v.url) && seen.add(v.url));
-  uniq.sort((a, b) => (b.height - a.height) || (b.bandwidth - a.bandwidth));
+  // if any variant lacks RESOLUTION, height can't be trusted for ranking → use bandwidth
+  const allHaveHeight = uniq.every(v => v.height);
+  uniq.sort((a, b) => allHaveHeight ? (b.height - a.height) || (b.bandwidth - a.bandwidth) : (b.bandwidth - a.bandwidth));
   return { variants: uniq, media };
 }
 
