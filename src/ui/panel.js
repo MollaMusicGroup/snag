@@ -460,7 +460,7 @@ function renderJobs() {
   });
 }
 // light whole LEDs only (segment = 7px + 3px gap)
-const ledWidth = (pct, bar) => { const w = bar?.clientWidth || 380; const step = 10; return Math.floor(Math.max(0, Math.min(100, pct)) / 100 * (w + 3) / step) * step + 'px'; };
+const ledWidth = pct => Math.max(0, Math.min(100, pct)) + '%';
 const escapeHtml = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 async function loadJobs() { jobs = (await chrome.storage.local.get('jobs')).jobs || []; renderJobs(); }

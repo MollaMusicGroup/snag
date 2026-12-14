@@ -41,8 +41,8 @@ async function setMedia(tabId, list) {
   const minB = ((await getSettings()).minSizeKB || 0) * 1024;
   const n = list.filter(i => !i.hidden && (i.kind !== 'file' || !i.size || i.size >= (i.isAudio ? Math.min(minB, 30 * 1024) : minB))).length;
   chrome.action.setBadgeText({ tabId, text: n ? String(n) : '' }).catch(() => {});
-  chrome.action.setBadgeBackgroundColor({ tabId, color: '#ffb547' }).catch(() => {});
-  chrome.action.setBadgeTextColor?.({ tabId, color: '#2a1a00' })?.catch?.(() => {});
+  chrome.action.setBadgeBackgroundColor({ tabId, color: '#3f57f7' }).catch(() => {});
+  chrome.action.setBadgeTextColor?.({ tabId, color: '#ffffff' })?.catch?.(() => {});
 }
 const seenUrls = new Map(); // tabId -> Set (in-memory fast path; storage is the source of truth)
 function markSeen(tabId, url) {
