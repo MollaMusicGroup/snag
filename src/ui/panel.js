@@ -9,7 +9,6 @@ const mode = new URLSearchParams(location.search).get('mode') || 'popup';
 document.body.classList.add('mode-' + mode);
 
 let settings, tabId, windowId, media = [], jobs = [], dirHandle = null;
-const openCards = new Set();
 let showDownloaded = false;
 const live = new Map(); // downloadId -> {bytes, t, speed}
 
@@ -20,10 +19,10 @@ function toast(t) {
 
 /* ───────────── navigation ───────────── */
 function show(view) {
-  $$('.tab').forEach(b => b.classList.toggle('active', b.dataset.view === view));
+  $$('.tab, .tab-icon').forEach(b => b.classList.toggle('active', b.dataset.view === view));
   $$('.view').forEach(v => v.classList.toggle('active', v.id === 'view-' + view));
 }
-$$('.tab').forEach(b => b.onclick = () => show(b.dataset.view));
+$$('.tab, .tab-icon').forEach(b => b.onclick = () => show(b.dataset.view));
 $('#btn-side').onclick = async () => {
   try { await chrome.sidePanel.open({ windowId }); window.close(); } catch (e) { toast('Side panel unavailable'); }
 };
@@ -55,56 +54,78 @@ function visibleMedia() {
     .sort((a, b) => (b.kind === 'hls') - (a.kind === 'hls') || (b.size || 0) - (a.size || 0));
 }
 
-function badgeFor(m) {
-  if (m.kind === 'yt') return ['YT', 'yt'];
-  if (m.kind === 'dash') return [m.live ? 'LIVE' : 'DASH', m.live ? 'live' : 'hls'];
-  if (m.live) return ['LIVE', 'live'];
-  if (m.kind === 'hls') return ['HLS', 'hls'];
-  if (m.isAudio) return [m.ext.toUpperCase(), 'audio'];
-  return [m.ext.toUpperCase(), ''];
-}
-
-function sizeHtml(bytes, approx) {
-  return bytes ? `<span class="size">${formatBytes(bytes, { approx })}</span>` : `<span class="unknown">Size unknown</span>`;
-}
 const kbps = b => b ? Math.round(b / 1000) + ' kbps' : '';
-const FMT_NAME = { original: 'Original', wav: 'WAV 44.1/16', flac: 'FLAC 44.1/16', mp3: 'MP3 320' };
+const FMT_SHORT = { original: 'audio', mp3: 'MP3', wav: 'WAV', flac: 'FLAC' };
+const FMT_NOTE = {
+  original: 'The exact stream, no re-encoding — highest fidelity.',
+  mp3: '320 kbps, 44.1 kHz. Plays everywhere.',
+  wav: '16-bit, 44.1 kHz, uncompressed.',
+  flac: '16-bit, 44.1 kHz, lossless and smaller than WAV.'
+};
 
-/* Every downloadable "choice" for an item: value → description */
+function sourceLabel(m) {
+  if (m.kind === 'yt') return 'YouTube';
+  if (m.live) return 'Live';
+  if (m.kind === 'hls' || m.kind === 'dash') return 'Stream';
+  return m.isAudio ? 'Audio file' : 'Video file';
+}
+
+/* Every downloadable choice for an item */
 function choices(m) {
   const out = [];
+  const best = i => i === 0 ? 'best' : '';
   if (m.kind === 'yt') {
     const a0 = m.audio[0];
     m.video.forEach(v => out.push({ value: 'v:' + v.itag, mode: 'video', videoItag: v.itag, audioItag: a0?.itag,
-      label: `${v.label}${v.hdr ? ' HDR' : ''} · ${v.codec}`, size: (v.size || 0) + (a0?.size || 0) || null }));
+      main: v.label + (v.hdr ? ' HDR' : ''), sub: v.codec, size: (v.size || 0) + (a0?.size || 0) || null }));
     m.audio.forEach((a, i) => out.push({ value: 'a:' + a.itag, mode: 'audio', audioItag: a.itag,
-      label: `Audio only · ${a.codec} ${kbps(a.bitrate)}${a.lang ? ' · ' + a.lang : ''}${i === 0 ? ' (best)' : ''}`, size: a.size }));
+      main: `${a.codec} ${kbps(a.bitrate)}`, sub: [a.lang, best(i)].filter(Boolean).join(', '), size: a.size }));
   } else if (m.kind === 'dash') {
     const a0 = m.audio[0];
     m.video.forEach(v => out.push({ value: 'dv:' + v.id, mode: 'video', videoRep: v.id, audioRep: a0?.id,
-      label: `${v.label} · ${v.codec}`, size: (v.estSize || 0) + (a0?.estSize || 0) || null, approx: true }));
+      main: v.label, sub: v.codec, size: (v.estSize || 0) + (a0?.estSize || 0) || null, approx: true }));
     m.audio.forEach((a, i) => out.push({ value: 'da:' + a.id, mode: 'audio', audioRep: a.id,
-      label: `Audio only · ${a.codec} ${kbps(a.bandwidth)}${a.lang ? ' · ' + a.lang : ''}${i === 0 ? ' (best)' : ''}`, size: a.estSize, approx: true }));
+      main: `${a.codec} ${kbps(a.bandwidth)}`, sub: [a.lang, best(i)].filter(Boolean).join(', '), size: a.estSize, approx: true }));
   } else if (m.kind === 'hls') {
-    m.variants.forEach(v => out.push({ value: 'h:' + v.url, mode: 'video', variantUrl: v.url,
-      label: v.label + (v.audioUrl ? ' (+ separate audio)' : ''), size: v.estSize, approx: true }));
-    m.audioOnly?.forEach(r => out.push({ value: 'r:' + r.url, mode: 'audio', audioOnlyUrl: r.url, label: `Audio only · ${r.label || 'track'}`, size: null }));
-    if (!m.audioOnly?.length) out.push({ value: 'x', mode: 'audio', variantUrl: m.variants[0]?.url, label: 'Audio only (extract from best quality)', size: null });
+    m.variants.forEach(v => out.push({ value: 'h:' + v.url, mode: 'video', variantUrl: v.url, main: v.label, sub: '', size: v.estSize, approx: true }));
+    m.audioOnly?.forEach(r => out.push({ value: 'r:' + r.url, mode: 'audio', audioOnlyUrl: r.url, main: r.label || 'Audio track', sub: '', size: null }));
+    if (!m.audioOnly?.length) out.push({ value: 'x', mode: 'audio', variantUrl: m.variants[0]?.url, main: 'Best available', sub: 'taken from the video', size: null });
   } else if (m.isAudio) {
-    out.push({ value: 'f', mode: 'audio', label: `Audio · ${m.ext.toUpperCase()}`, size: m.size });
+    out.push({ value: 'f', mode: 'audio', main: `${m.ext.toUpperCase()} file`, sub: 'as published', size: m.size });
   } else {
-    out.push({ value: 'f', mode: 'video', label: `Video · ${m.ext.toUpperCase()}`, size: m.size });
-    out.push({ value: 'x', mode: 'audio', label: 'Audio only (extract)', size: null });
+    out.push({ value: 'f', mode: 'video', main: `${m.ext.toUpperCase()} file`, sub: 'as published', size: m.size });
+    out.push({ value: 'x', mode: 'audio', main: 'Soundtrack', sub: 'taken from the video', size: null });
   }
   return out;
 }
-const defaultChoice = (m, wantAudio) => {
-  const cs = choices(m);
-  return (wantAudio || m.isAudio ? cs.find(c => c.mode === 'audio') : null) || cs[0];
-};
-function currentChoice(m, card) {
-  const v = card?.querySelector('.q')?.value;
-  return choices(m).find(c => c.value === v) || defaultChoice(m, settings.defaultMode === 'audio');
+
+const cardState = new Map(); // item id → { mode, sel: {video, audio}, fmt, also, nameEdited }
+function stateOf(m) {
+  if (!cardState.has(m.id)) {
+    const cs = choices(m);
+    const hasV = cs.some(c => c.mode === 'video'), hasA = cs.some(c => c.mode === 'audio');
+    cardState.set(m.id, {
+      mode: !hasV || (settings.defaultMode === 'audio' && hasA) ? 'audio' : 'video',
+      sel: { video: cs.find(c => c.mode === 'video')?.value, audio: cs.find(c => c.mode === 'audio')?.value },
+      fmt: settings.audioFormat, also: !!settings.alsoAudio, nameEdited: false
+    });
+  }
+  return cardState.get(m.id);
+}
+function currentChoice(m) {
+  const st = stateOf(m);
+  const list = choices(m).filter(c => c.mode === st.mode);
+  return list.find(c => c.value === st.sel[st.mode]) || list[0];
+}
+
+// size of the file the user will actually get (conversions change it)
+function audioSize(m, ch, fmt) {
+  const d = m.duration || 0;
+  if (fmt === 'original') return { size: ch.size, approx: !!ch.approx };
+  if (!d) return { size: null };
+  if (fmt === 'wav') return { size: Math.round(d * 44100 * 2 * 2) + 44, approx: true };
+  if (fmt === 'mp3') return { size: Math.round(d * 320000 / 8), approx: true };
+  return { size: Math.round(d * 44100 * 2 * 2 * 0.6), approx: true }; // FLAC ≈ 60% of WAV for music
 }
 
 function outExt(m, ch, fmt) {
@@ -124,124 +145,135 @@ function renderMedia() {
   const list = $('#media-list');
   const items = visibleMedia();
   $('#media-empty').hidden = items.length > 0;
-  const done = media.some(m => m.hidden);
   const nHidden = media.filter(m => m.hidden).length;
+  $('#media-empty .empty-title b').textContent = nHidden ? 'All caught up' : 'Nothing playing yet';
+  $('#media-empty .muted').textContent = nHidden
+    ? 'Everything from this page is in Downloads. Play something else to grab more.'
+    : 'Start the video or song on this page — it shows up here as soon as it streams.';
   $('#btn-shown').hidden = !nHidden;
   $('#btn-shown').textContent = showDownloaded ? 'Hide downloaded' : `Show downloaded (${nHidden})`;
-  $('#media-empty').querySelector('b').textContent = done ? 'All caught up' : 'No media detected yet';
-  $('#media-empty').querySelector('.muted').textContent = done
-    ? 'Everything found on this page is in Downloads. Play another video to find more.'
-    : 'Play the video on this page — Snag picks it up as soon as it starts streaming.';
   $('#btn-all').hidden = items.filter(m => !m.hidden).length < 2;
   const nNew = items.filter(m => !m.hidden).length;
   const pill = $('#cnt-media'); pill.textContent = nNew; pill.hidden = !nNew;
 
   const keep = new Set(items.map(i => i.id));
-  $$('.media', list).forEach(c => { if (!keep.has(c.dataset.id)) { stopPreview($('.preview', c)); c.remove(); } });
+  $$('.item', list).forEach(c => { if (!keep.has(c.dataset.id)) { stopPreview($('.preview', c)); c.remove(); } });
 
   items.forEach((m, idx) => {
-    let card = list.querySelector(`.media[data-id="${m.id}"]`);
-    const isNew = !card;
-    if (isNew) {
+    let card = list.querySelector(`.item[data-id="${m.id}"]`);
+    if (!card) {
       card = $('#tpl-media').content.firstElementChild.cloneNode(true);
       card.dataset.id = m.id;
-      wireMediaCard(card, m);
+      wireMediaCard(card);
     }
-    const [label, cls] = badgeFor(m);
-    const b = $('.badge', card); b.textContent = label; b.className = 'badge ' + cls;
-    const img = $('.thumb img', card);
-    if (m.thumbnail && img.getAttribute('src') !== m.thumbnail) { img.src = m.thumbnail; img.hidden = false; img.onerror = () => (img.hidden = true); }
-    $('.m-title', card).textContent = m.title || m.url.split('/').pop().split('?')[0];
-    $('.m-title', card).title = m.url;
-
-    const noStreams = m.kind === 'yt' && !m.video.length && !m.audio.length;
-    const ch = noStreams ? null : currentChoice(m, card);
-    const meta = [];
-    if (m.author) meta.push(escapeHtml(m.author));
-    if (ch) meta.push(escapeHtml(ch.mode === 'audio' ? ch.label.replace(/^Audio only · /, '♪ ') : ch.label.replace(/ \(\+ separate audio\)/, '')));
-    if (m.duration) meta.push(formatDuration(m.duration));
-    if (m.live) meta.push('<span class="warn">● Live — records until you stop</span>');
-    else if (ch) meta.push(sizeHtml(ch.size, !!ch.approx));
-    if (m.drm) meta.push('<span class="warn">DRM protected</span>');
-    $('.m-meta', card).innerHTML = meta.join('<span>·</span>');
-    $('.m-meta', card).title = m.kind === 'yt' ? `YouTube client: ${m.source || '—'}${m.reason ? '\n' + m.reason : ''}` : '';
-
-    const warn = $('.m-warn', card);
-    warn.hidden = !noStreams;
-    if (noStreams) warn.innerHTML = `<span>YouTube didn't return downloadable streams${m.reason ? ' — ' + escapeHtml(m.reason) : ''}.</span><button class="ghost sm yt-retry">Retry</button>`;
-    const off = !!m.drm || noStreams;
-    $('.dl', card).disabled = off; $('.go', card).disabled = off; $('.more', card).disabled = off;
-    $('.quick-audio', card).hidden = off || m.isAudio || m.live;
-    $('.thumb', card).disabled = off && !m.thumbnail;
-
     card.classList.toggle('downloaded', !!m.hidden);
-    card.classList.remove('leaving'); // still listed ("Show downloaded" is on)
-    if (isNew) {
-      if (!off) fillOptions(card, m);
-      if (openCards.has(m.id)) toggleCard(card, true);
-    }
+    card.classList.remove('leaving');
+    paintCard(card, m);
     if (list.children[idx] !== card) list.insertBefore(card, list.children[idx] || null);
   });
 }
 
-function syncOptionVisibility(card, m) {
-  const ch = currentChoice(m, card);
-  const fmt = $('.af', card).value;
-  const audioOut = ch.mode === 'audio' || $('.also', card).checked;
-  $('.af-wrap', card).hidden = !audioOut;
-  $('.also-wrap', card).hidden = ch.mode === 'audio' || m.isAudio;
-  $('.ext', card).textContent = '.' + outExt(m, ch, fmt);
-  $('.go', card).textContent = ch.mode === 'audio' ? `Download audio${fmt !== 'original' ? ' · ' + FMT_NAME[fmt] : ''}` : 'Download';
-}
+function paintCard(card, m) {
+  const img = $('.thumb img', card);
+  if (m.thumbnail && img.getAttribute('src') !== m.thumbnail) { img.src = m.thumbnail; img.hidden = false; img.onerror = () => (img.hidden = true); }
+  $('.src', card).textContent = sourceLabel(m);
+  $('.dur', card).textContent = m.live ? '● live' : (m.duration ? formatDuration(m.duration) : '');
+  $('.title', card).textContent = m.title || m.url.split('/').pop().split('?')[0];
+  $('.title', card).title = m.title || m.url;
+  $('.by', card).textContent = m.author || m.site || '';
+  $('.by', card).title = m.kind === 'yt' ? `YouTube client: ${m.source || '—'}${m.reason ? '\n' + m.reason : ''}` : '';
 
-function fillOptions(card, m) {
-  const q = $('.q', card);
-  q.innerHTML = '';
+  const noStreams = m.kind === 'yt' && !m.video.length && !m.audio.length;
+  const warn = $('.warn', card);
+  warn.hidden = !noStreams && !m.drm;
+  if (m.drm) warn.textContent = 'This one is copy-protected (DRM), so it can’t be saved.';
+  else if (noStreams) warn.innerHTML = `YouTube didn’t hand over this video${m.reason ? ` (${escapeHtml(m.reason.split(' · ')[0])})` : ''}. <button class="text-btn yt-retry">Try again</button>`;
+  const off = !!m.drm || noStreams;
+  $('.go', card).disabled = off; $('.caret', card).disabled = off;
+  if (off) { $('.go-label', card).textContent = 'Can’t download'; $('.go-q', card).textContent = ''; $('.go-size', card).textContent = ''; return; }
+
+  const st = stateOf(m), ch = currentChoice(m);
+  const audio = st.mode === 'audio';
+  $('.go-label', card).textContent = m.live ? 'Record live' : audio ? `Download ${FMT_SHORT[st.fmt]}` : 'Download video';
+  $('.go-q', card).textContent = audio ? (st.fmt === 'original' ? ch.main : '') : ch.main;
+  const est = audio ? audioSize(m, ch, st.fmt) : { size: ch.size, approx: !!ch.approx };
+  $('.go-size', card).textContent = m.live ? '' : est.size ? formatBytes(est.size, { approx: est.approx }) : 'size unknown';
+
+  // sheet
   const cs = choices(m);
-  cs.forEach(c => q.add(new Option(`${c.label}${c.size ? ' — ' + formatBytes(c.size, { approx: !!c.approx }) : ''}`, c.value)));
-  q.value = defaultChoice(m, settings.defaultMode === 'audio').value;
-  $('.q-wrap', card).hidden = cs.length < 2;
-  $('.af', card).value = settings.audioFormat;
-  $('.also', card).checked = !!settings.alsoAudio;
-  setName(card, m);
-  $('.target', card).value = settings.target;
-  $('.target', card).options[1].disabled = !dirHandle;
-  if (!dirHandle && settings.target === 'disk') $('.target', card).value = 'downloads';
-  $('.folder', card).value = folderFor(settings, m.site || '');
+  $$('.mode button', card).forEach(b => {
+    b.setAttribute('aria-checked', String(b.dataset.mode === st.mode));
+    b.disabled = !cs.some(c => c.mode === b.dataset.mode);
+  });
+  const qlist = $('.qlist', card), opts = cs.filter(c => c.mode === st.mode);
+  const sig = st.mode + '|' + opts.map(o => o.value + o.size).join(',');
+  if (qlist.dataset.sig !== sig) {
+    qlist.dataset.sig = sig; qlist.innerHTML = '';
+    opts.forEach(o => {
+      const r = document.createElement('button');
+      r.className = 'qrow'; r.setAttribute('role', 'radio'); r.dataset.value = o.value;
+      r.innerHTML = `<span class="dot"></span><span><span class="q-main"></span> <span class="q-sub"></span></span><span class="q-size"></span>`;
+      r.querySelector('.q-main').textContent = o.main;
+      r.querySelector('.q-sub').textContent = o.sub || '';
+      r.querySelector('.q-size').textContent = o.size ? formatBytes(o.size, { approx: !!o.approx }) : '';
+      qlist.append(r);
+    });
+  }
+  qlist.hidden = opts.length < 2;
+  $$('.qrow', qlist).forEach(r => r.setAttribute('aria-checked', String(r.dataset.value === ch.value)));
+  const showFmt = audio || (st.also && !m.isAudio);
+  $('.fmt', card).hidden = !showFmt;
+  $$('.chips button', card).forEach(b => b.setAttribute('aria-checked', String(b.dataset.fmt === st.fmt)));
+  $('.fmt-note', card).textContent = FMT_NOTE[st.fmt];
+  $('.also', card).hidden = audio || m.isAudio || m.live;
+  $('.also input', card).checked = st.also;
+  $('.ext', card).textContent = '.' + outExt(m, ch, st.fmt);
+  if (!st.nameEdited) {
+    const quality = audio || m.kind === 'file' ? '' : ch.main;
+    $('.fname', card).value = applyTemplate(settings.nameTemplate, { title: m.title, site: m.site, quality, ext: outExt(m, ch, st.fmt) });
+  }
+  const target = $('.target', card);
+  if (!target.dataset.init) {
+    target.dataset.init = '1';
+    target.value = settings.target === 'disk' && !dirHandle ? 'downloads' : settings.target;
+    $('.folder', card).value = folderFor(settings, m.site || '');
+  }
+  target.options[1].disabled = !dirHandle;
   syncFolderLabel(card);
-  syncOptionVisibility(card, m);
-}
-
-function setName(card, m) {
-  const ch = currentChoice(m, card);
-  const quality = ch.mode === 'audio' ? '' : (m.kind === 'file' ? '' : ch.label.split(' · ')[0].replace(/ \(.*\)$/, ''));
-  $('.fname', card).value = applyTemplate(settings.nameTemplate, { title: m.title, site: m.site, quality, ext: outExt(m, ch, $('.af', card).value) });
 }
 
 function syncFolderLabel(card) {
   const t = $('.target', card).value;
-  const wrap = $('.folder-wrap', card);
-  wrap.hidden = t === 'ask';
-  wrap.firstChild.textContent = t === 'disk' ? `Sub-folder inside “${dirHandle?.name || ''}”` : 'Sub-folder inside Downloads';
+  $('.folder-wrap', card).hidden = t === 'ask';
+  $('.folder-label', card).textContent = t === 'disk' ? `Sub-folder inside “${dirHandle?.name || ''}”` : 'Sub-folder inside Downloads';
 }
 
-function toggleCard(card, force) {
-  const open = force ?? $('.m-opts', card).hidden;
-  $('.m-opts', card).hidden = !open;
-  card.classList.toggle('open', open);
-  open ? openCards.add(card.dataset.id) : openCards.delete(card.dataset.id);
+function toggleSheet(card, force) {
+  const open = force ?? $('.sheet', card).hidden;
+  $('.sheet', card).hidden = !open;
+  $('.caret', card).setAttribute('aria-expanded', String(open));
 }
 
-function wireMediaCard(card, m0) {
-  const item = () => media.find(x => x.id === card.dataset.id) || m0;
-  $('.more', card).onclick = () => toggleCard(card);
-  $('.q', card).onchange = () => { setName(card, item()); syncOptionVisibility(card, item()); renderMedia(); };
-  $('.af', card).onchange = () => { syncOptionVisibility(card, item()); };
-  $('.also', card).onchange = () => syncOptionVisibility(card, item());
+function wireMediaCard(card) {
+  const item = () => media.find(x => x.id === card.dataset.id);
+  const repaint = () => { const m = item(); if (m) paintCard(card, m); };
+  $('.caret', card).onclick = () => toggleSheet(card);
+  card.addEventListener('click', e => {
+    const m = item(); if (!m) return;
+    const st = stateOf(m);
+    const modeBtn = e.target.closest('.mode button');
+    if (modeBtn && !modeBtn.disabled) { st.mode = modeBtn.dataset.mode; repaint(); return; }
+    const row = e.target.closest('.qrow');
+    if (row) { st.sel[st.mode] = row.dataset.value; repaint(); return; }
+    const chip = e.target.closest('.chips button[data-fmt]');
+    if (chip) { st.fmt = chip.dataset.fmt; repaint(); return; }
+    if (e.target.closest('.yt-retry')) { send({ type: 'yt-refresh', tabId }); toast('Asking YouTube again…'); }
+  });
+  $('.also input', card).onchange = e => { const m = item(); if (m) { stateOf(m).also = e.target.checked; repaint(); } };
+  $('.fname', card).oninput = () => { const m = item(); if (m) stateOf(m).nameEdited = true; };
   $('.target', card).onchange = () => syncFolderLabel(card);
   $('.copy', card).onclick = async () => { await navigator.clipboard.writeText(item().url); toast('Link copied'); };
   $('.hide', card).onclick = async () => { await send({ type: 'hideMedia', tabId, id: item().id }); };
-  card.addEventListener('click', e => { if (e.target.closest('.yt-retry')) { send({ type: 'yt-refresh', tabId }); toast('Asking YouTube again…'); } });
 
   const pv = $('.preview', card);
   $('.thumb', card).onclick = () => {
@@ -250,34 +282,25 @@ function wireMediaCard(card, m0) {
     open ? openPreview(pv, item()) : stopPreview(pv);
   };
 
-  const go = async ({ quick = false, audio = false } = {}) => {
-    const m = item();
-    const opened = !$('.m-opts', card).hidden;
-    let opts;
-    if (opened && !quick) {
-      const ch = currentChoice(m, card);
-      opts = {
-        mode: ch.mode, videoItag: ch.videoItag, audioItag: ch.audioItag, variantUrl: ch.variantUrl, audioOnlyUrl: ch.audioOnlyUrl, videoRep: ch.videoRep, audioRep: ch.audioRep,
-        audioFormat: $('.af', card).value, alsoAudio: ch.mode === 'video' && $('.also', card).checked,
-        filename: $('.fname', card).value.trim(), folder: sanitizeFolder($('.folder', card).value), target: $('.target', card).value
-      };
-    } else {
-      const ch = defaultChoice(m, audio || settings.defaultMode === 'audio');
-      opts = { mode: ch.mode, videoItag: ch.videoItag, audioItag: ch.audioItag, variantUrl: ch.variantUrl, audioOnlyUrl: ch.audioOnlyUrl, videoRep: ch.videoRep, audioRep: ch.audioRep };
-    }
+  $('.go', card).onclick = async () => {
+    const m = item(); if (!m) return;
+    const st = stateOf(m), ch = currentChoice(m);
+    const custom = $('.where', card).open;
+    const opts = {
+      mode: ch.mode, videoItag: ch.videoItag, audioItag: ch.audioItag, variantUrl: ch.variantUrl, audioOnlyUrl: ch.audioOnlyUrl,
+      videoRep: ch.videoRep, audioRep: ch.audioRep, audioFormat: st.fmt, alsoAudio: ch.mode === 'video' && st.also,
+      ...(st.nameEdited || custom ? { filename: $('.fname', card).value.trim() } : {}),
+      ...(custom ? { folder: sanitizeFolder($('.folder', card).value), target: $('.target', card).value } : {})
+    };
     if (!(await ensureDiskAccess(opts.target || settings.target))) opts.target = 'downloads';
     const job = await send({ type: 'download', item: m, opts });
     if (job?.error) return toast(job.error);
-    // downloaded → move it off "This page"; it now lives in Downloads
-    stopPreview($('.preview', card));
+    stopPreview(pv); pv.hidden = true; card.classList.remove('previewing');
+    toggleSheet(card, false);
     if (!showDownloaded) card.classList.add('leaving');
-    if (opened) toggleCard(card, false);
     await send({ type: 'hideMedia', tabId, id: m.id });
-    toast(opts.mode === 'audio' ? 'Audio download started → Downloads' : 'Download started → Downloads');
+    toast(ch.mode === 'audio' ? 'Audio is downloading — see Downloads' : 'Video is downloading — see Downloads');
   };
-  $('.dl', card).onclick = () => go({ quick: true });
-  $('.quick-audio', card).onclick = () => go({ quick: true, audio: true });
-  $('.go', card).onclick = () => go();
 }
 
 async function ensureDiskAccess(target) {
@@ -289,13 +312,14 @@ async function ensureDiskAccess(target) {
 $('#btn-clear').onclick = () => send({ type: 'clearMedia', tabId });
 $('#btn-shown').onclick = () => { showDownloaded = !showDownloaded; renderMedia(); };
 $('#btn-all').onclick = async () => {
-  if (!(await ensureDiskAccess(settings.target))) { /* falls back to Downloads */ }
+  await ensureDiskAccess(settings.target);
   for (const m of visibleMedia().filter(m => !m.hidden && !m.drm && !m.live && !(m.kind === 'yt' && !m.audio.length && !m.video.length))) {
-    const ch = defaultChoice(m, settings.defaultMode === 'audio');
-    const job = await send({ type: 'download', item: m, opts: { mode: ch.mode, videoItag: ch.videoItag, audioItag: ch.audioItag, variantUrl: ch.variantUrl, audioOnlyUrl: ch.audioOnlyUrl, videoRep: ch.videoRep, audioRep: ch.audioRep } });
+    const st = stateOf(m), ch = currentChoice(m);
+    const job = await send({ type: 'download', item: m, opts: { mode: ch.mode, videoItag: ch.videoItag, audioItag: ch.audioItag, variantUrl: ch.variantUrl,
+      audioOnlyUrl: ch.audioOnlyUrl, videoRep: ch.videoRep, audioRep: ch.audioRep, audioFormat: st.fmt, alsoAudio: ch.mode === 'video' && st.also } });
     if (!job?.error) await send({ type: 'hideMedia', tabId, id: m.id });
   }
-  toast('All downloads started'); show('jobs');
+  toast('Everything is downloading'); show('jobs');
 };
 
 /* ───────────── jobs ───────────── */
@@ -308,7 +332,7 @@ $$('#job-filter button').forEach(b => b.onclick = () => {
 $('#btn-clear-hist').onclick = () => send({ type: 'clearHistory' });
 
 const ACTIVE = new Set(['queued', 'downloading', 'paused']);
-const STATE_LABEL = { queued: 'Queued', downloading: 'Downloading', paused: 'Paused', done: 'Completed', error: 'Failed', cancelled: 'Cancelled' };
+const STATE_LABEL = { queued: 'Waiting', downloading: 'Downloading', paused: 'Paused', done: 'Saved', error: 'Failed', cancelled: 'Cancelled' };
 
 async function pollBrowserDownloads() {
   const ids = jobs.filter(j => ACTIVE.has(j.state) && j.downloadId != null && j.kind === 'file').map(j => j.downloadId);
@@ -375,7 +399,7 @@ function renderJobs() {
   filtered.forEach((j, idx) => {
     let card = list.querySelector(`.job[data-id="${j.id}"]`);
     if (!card) { card = $('#tpl-job').content.firstElementChild.cloneNode(true); card.dataset.id = j.id; }
-    card.className = 'card job ' + j.state;
+    card.className = 'job ' + j.state;
     const th = j.thumbnail || '';
     const favEl = $('.fav', card);
     const want = th || j.favicon || '../icons/icon16.png';
@@ -391,10 +415,10 @@ function renderJobs() {
     $('.j-sub', card).innerHTML = `<span class="st ${j.state}">${STATE_LABEL[j.state] || j.state}${j.state === 'downloading' ? phase : ''}</span> · ${j.state === 'done' && j.outputs?.length > 1 ? escapeHtml(j.outputs.map(o => o.split(' ')[0].toUpperCase()).join(' + ')) + ' · ' : ''}${j.quality ? escapeHtml(j.quality) + ' · ' : ''}${escapeHtml(where)}${j.error ? ' · ' + escapeHtml(j.error) : ''}${j.note ? ' · ' + escapeHtml(j.note) : ''}`;
 
     const pct = total ? Math.min(100, (received / total) * 100) : 0;
-    const bar = $('.bar', card);
+    const bar = $('.meter', card);
     const indet = ACTIVE.has(j.state) && !total;
     bar.classList.toggle('indet', indet && j.state === 'downloading');
-    $('.bar i', card).style.width = j.state === 'done' ? '100%' : pct + '%';
+    $('.meter i', card).style.width = j.state === 'done' ? '100%' : ledWidth(pct, bar);
 
     const totalTxt = total ? formatBytes(total, { approx }) : 'Unknown';
     let bytes;
@@ -404,7 +428,7 @@ function renderJobs() {
     $('.j-bytes', card).innerHTML = bytes;
     let rate = '';
     if (j.state === 'downloading' && j.phase === 'converting') {
-      $('.bar i', card).style.width = Math.round((j.convertPct || 0) * 100) + '%';
+      $('.meter i', card).style.width = ledWidth((j.convertPct || 0) * 100, bar);
       bar.classList.remove('indet');
     }
     if (j.state === 'downloading' && ['converting', 'saving'].includes(j.phase)) rate = '';
@@ -435,6 +459,8 @@ function renderJobs() {
     if (list.children[idx] !== card) list.insertBefore(card, list.children[idx] || null);
   });
 }
+// light whole LEDs only (segment = 7px + 3px gap)
+const ledWidth = (pct, bar) => { const w = bar?.clientWidth || 380; const step = 10; return Math.floor(Math.max(0, Math.min(100, pct)) / 100 * (w + 3) / step) * step + 'px'; };
 const escapeHtml = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 async function loadJobs() { jobs = (await chrome.storage.local.get('jobs')).jobs || []; renderJobs(); }
@@ -512,7 +538,7 @@ chrome.storage.onChanged.addListener((ch, area) => {
   if (area === 'local' && ch.settings) { settings = { ...settings, ...ch.settings.newValue }; }
 });
 if (mode !== 'tab') {
-  chrome.tabs.onActivated.addListener(() => { openCards.clear(); $('#media-list').innerHTML = ''; loadMedia(); });
+  chrome.tabs.onActivated.addListener(() => { cardState.clear(); $('#media-list').innerHTML = ''; loadMedia(); });
   chrome.tabs.onUpdated.addListener((id, info) => { if (id === tabId && (info.title || info.favIconUrl)) loadMedia(); });
 }
 

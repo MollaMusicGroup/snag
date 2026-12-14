@@ -1,7 +1,13 @@
-# Snag — Media Downloader (v1.3)
+# Snag — Media Downloader (v1.4)
 
 Install: unzip → chrome://extensions → Developer mode → "Load unpacked" → pick this folder
 (if you had v1.0 loaded, remove it first or click its reload ↻ button after replacing the folder).
+
+## New in 1.4 — redesign
+- One button per item: "Download video · 1080p60 · 45.7 MB". The arrow next to it switches to Audio, picks the quality
+  and the format (Original / MP3 / WAV / FLAC), with the real output size shown.
+- Name and folder are tucked under "Name and folder" until you need them.
+- Progress is an LED level meter; new plum + amber look, Bricolage Grotesque type (bundled, OFL licence).
 
 ## New in 1.3
 - **DASH (.mpd) streams**, up to 4K — the format many movie / watch-along sites use for their top qualities.

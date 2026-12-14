@@ -41,7 +41,8 @@ async function setMedia(tabId, list) {
   const minB = ((await getSettings()).minSizeKB || 0) * 1024;
   const n = list.filter(i => !i.hidden && (i.kind !== 'file' || !i.size || i.size >= (i.isAudio ? Math.min(minB, 30 * 1024) : minB))).length;
   chrome.action.setBadgeText({ tabId, text: n ? String(n) : '' }).catch(() => {});
-  chrome.action.setBadgeBackgroundColor({ tabId, color: '#6366f1' }).catch(() => {});
+  chrome.action.setBadgeBackgroundColor({ tabId, color: '#ffb547' }).catch(() => {});
+  chrome.action.setBadgeTextColor?.({ tabId, color: '#2a1a00' })?.catch?.(() => {});
 }
 const seenUrls = new Map(); // tabId -> Set (in-memory fast path; storage is the source of truth)
 function markSeen(tabId, url) {
@@ -484,7 +485,7 @@ async function startDownload(item, opts) {
     if (!a && !v) throw new Error('No downloadable streams for this video');
     src = { videoUrl: v?.url || null, videoSize: v?.size || null, videoCodecs: v?.codecs || '',
             audioUrl: a?.url || null, audioSize: a?.size || null, audioCodecs: a?.codecs || '' };
-    quality = v ? `${v.label}` : `audio ${Math.round((a?.bitrate || 0) / 1000)}k`;
+    quality = v ? `${v.label}` : `${Math.round((a?.bitrate || 0) / 1000)} kbps audio`;
     ext = v ? muxExt(v.codecs, a?.codecs) : (audioExtFor(audioFormat, a?.codecs) || 'm4a');
     total = (src.videoSize || 0) + (src.audioSize || 0) || null;
   } else if (item.kind === 'dash') {
