@@ -2,7 +2,6 @@
 // Strategy: 1) ask YouTube's own player API for a client that returns direct (un-ciphered) stream URLs,
 //           2) fall back to any direct URLs in the web player's response.
 (() => {
-  const VR = { name: 'ANDROID_VR', id: 28, version: '1.60.19' };
   let lastId = null, busy = false;
 
   const videoIdFromUrl = () => {
@@ -12,38 +11,113 @@
 
   function cfg(k) { try { return window.ytcfg?.get?.(k); } catch { return undefined; } }
 
+  // Parse adaptive formats. Direct `url`, or `signatureCipher` (s/sp/url) that needs yt-dlp's JS challenge solver.
   function pickFormats(sd) {
-    const all = (sd?.adaptiveFormats || []).filter(f => f.url && !f.drmFamilies);
-    const video = all.filter(f => f.mimeType?.startsWith('video/')).map(f => ({
-      itag: f.itag, url: f.url, mime: f.mimeType.split(';')[0], codecs: (f.mimeType.match(/codecs="([^"]+)"/) || [])[1] || '',
-      height: f.height || 0, width: f.width || 0, fps: f.fps || 0, bitrate: f.averageBitrate || f.bitrate || 0,
-      size: Number(f.contentLength) || null, label: f.qualityLabel || (f.height + 'p'), hdr: /HDR/i.test(f.qualityLabel || '')
-    }));
-    const audio = all.filter(f => f.mimeType?.startsWith('audio/')).map(f => ({
-      itag: f.itag, url: f.url, mime: f.mimeType.split(';')[0], codecs: (f.mimeType.match(/codecs="([^"]+)"/) || [])[1] || '',
-      bitrate: f.averageBitrate || f.bitrate || 0, size: Number(f.contentLength) || null,
-      sampleRate: Number(f.audioSampleRate) || 0, channels: f.audioChannels || 2,
-      lang: f.audioTrack?.displayName || '', isDefault: f.audioTrack ? !!f.audioTrack.audioIsDefault : true, drc: !!f.isDrc
-    }));
-    return { video, audio };
+    const out = { video: [], audio: [] };
+    for (const f of sd?.adaptiveFormats || []) {
+      if (f.drmFamilies) continue;
+      let url = f.url, s = null, sp = null;
+      if (!url && f.signatureCipher) {
+        const sc = new URLSearchParams(f.signatureCipher);
+        url = sc.get('url'); s = sc.get('s'); sp = sc.get('sp') || 'signature';
+      }
+      if (!url) continue; // SABR-only format
+      const n = new URL(url).searchParams.get('n');
+      const base = { itag: f.itag, url, s, sp, n, mime: f.mimeType.split(';')[0], codecs: (f.mimeType.match(/codecs="([^"]+)"/) || [])[1] || '',
+        bitrate: f.averageBitrate || f.bitrate || 0, size: Number(f.contentLength) || null };
+      if (f.mimeType?.startsWith('video/')) out.video.push({ ...base,
+        height: f.height || 0, width: f.width || 0, fps: f.fps || 0, label: f.qualityLabel || (f.height + 'p'), hdr: /HDR/i.test(f.qualityLabel || '') });
+      else if (f.mimeType?.startsWith('audio/')) out.audio.push({ ...base,
+        sampleRate: Number(f.audioSampleRate) || 0, channels: f.audioChannels || 2,
+        lang: f.audioTrack?.displayName || '', isDefault: f.audioTrack ? !!f.audioTrack.audioIsDefault : true, drc: !!f.isDrc });
+    }
+    return out;
   }
 
-  async function innertube(videoId) {
+  // Same client set yt-dlp uses (2026.12): signed in → tv_downgraded (+cookies); otherwise visionos, tv_samsung.
+  const CLIENTS = {
+    tv_downgraded: { name: 'TVHTML5', id: 7, version: '5.20260707', cookies: true, player: 'player_ias_tcl.vflset/en_US/base.js',
+      client: { userAgent: 'Mozilla/5.0 (ChromiumStylePlatform) Cobalt/Version' } },
+    visionos: { name: 'VISIONOS', id: 101, version: '1.02', cookies: false, player: null,
+      client: { deviceMake: 'Apple', deviceModel: 'RealityDevice17,1', osName: 'visionOS', osVersion: '26.5.23O471',
+        userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15' } },
+    tv_samsung: { name: 'TVHTML5', id: 7, version: '5.20260707', cookies: false, player: 'tv-player-ias.vflset/tv-player-ias.js',
+      client: { deviceMake: 'Samsung', deviceModel: 'UKS9800', osName: 'Tizen', osVersion: '2.4.0',
+        userAgent: 'Mozilla/5.0 (SMART-TV; Linux; Tizen 2.4.0) AppleWebKit/538.1 (KHTML, like Gecko) Version/2.4.0 TV Safari/538.1' } }
+  };
+
+  const readCookie = name => (document.cookie.match(new RegExp('(?:^|;\\s*)' + name.replace(/[-[\]]/g, '\\$&') + '=([^;]+)')) || [])[1];
+  const loggedIn = () => !!(cfg('LOGGED_IN') || readCookie('SAPISID') || readCookie('__Secure-3PAPISID'));
+
+  // yt-dlp _get_sid_authorization_header: SAPISIDHASH + SAPISID1PHASH + SAPISID3PHASH, optional "u" (user session id)
+  async function sidAuthorization(origin) {
+    const sapisid = readCookie('SAPISID') || readCookie('__Secure-3PAPISID');
+    const p1 = readCookie('__Secure-1PAPISID'), p3 = readCookie('__Secure-3PAPISID');
+    const userSession = cfg('USER_SESSION_ID') || (cfg('DATASYNC_ID') || '').split('||')[0] || null;
+    const ts = String(Math.round(Date.now() / 1000));
+    const make = async (scheme, sid) => {
+      const parts = [...(userSession ? [userSession] : []), ts, sid, origin];
+      const buf = await crypto.subtle.digest('SHA-1', new TextEncoder().encode(parts.join(' ')));
+      const hex = [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
+      return `${scheme} ${[ts, hex, ...(userSession ? ['u'] : [])].join('_')}`;
+    };
+    const out = [];
+    for (const [scheme, sid] of [['SAPISIDHASH', sapisid], ['SAPISID1PHASH', p1], ['SAPISID3PHASH', p3]]) if (sid) out.push(await make(scheme, sid));
+    return out.join(' ') || null;
+  }
+
+  function playerId() {
+    const u = cfg('PLAYER_JS_URL') || cfg('WEB_PLAYER_CONTEXT_CONFIGS')?.WEB_PLAYER_CONTEXT_CONFIG_ID_KEVLAR_WATCH?.jsUrl
+      || document.querySelector('script[src*="/s/player/"]')?.src || '';
+    return (u.match(/\/s\/player\/([a-fA-F0-9]{8,})\//) || [])[1] || null;
+  }
+  const stsCache = new Map();
+  async function signatureTimestamp(playerUrl) {
+    if (!stsCache.has(playerUrl)) stsCache.set(playerUrl, (async () => {
+      const r = await fetch(playerUrl);
+      if (!r.ok) throw new Error('player JS ' + r.status);
+      const m = (await r.text()).match(/(?:signatureTimestamp|sts)\s*:\s*([0-9]{5,8})/);
+      if (!m) throw new Error('no signatureTimestamp in player');
+      return Number(m[1]);
+    })());
+    return stsCache.get(playerUrl);
+  }
+
+  async function innertube(videoId, tag) {
+    const c = CLIENTS[tag];
     const key = cfg('INNERTUBE_API_KEY');
     const visitorData = cfg('VISITOR_DATA') || cfg('INNERTUBE_CONTEXT')?.client?.visitorData;
+    let playerUrl = null, sts;
+    if (c.player) {
+      const pid = playerId();
+      if (!pid) throw new Error('player id not found');
+      playerUrl = `${location.origin}/s/player/${pid}/${c.player}`;
+      sts = await signatureTimestamp(playerUrl);
+    }
     const body = {
-      context: { client: { clientName: VR.name, clientVersion: VR.version, deviceMake: 'Oculus', deviceModel: 'Quest 3',
-        androidSdkVersion: 32, osName: 'Android', osVersion: '12L', hl: 'en', gl: 'US', visitorData } },
-      videoId, contentCheckOk: true, racyCheckOk: true
+      context: { client: { clientName: c.name, clientVersion: c.version, hl: 'en', gl: 'US', ...c.client, ...(visitorData ? { visitorData } : {}) } },
+      videoId,
+      playbackContext: { contentPlaybackContext: { html5Preference: 'HTML5_PREF_WANTS', ...(sts ? { signatureTimestamp: sts } : {}) } },
+      contentCheckOk: true, racyCheckOk: true
     };
-    const r = await fetch(`/youtubei/v1/player?prettyPrint=false${key ? '&key=' + key : ''}`, {
-      method: 'POST', credentials: 'omit',
-      headers: { 'Content-Type': 'application/json', 'X-YouTube-Client-Name': String(VR.id), 'X-YouTube-Client-Version': VR.version,
-        ...(visitorData ? { 'X-Goog-Visitor-Id': visitorData } : {}) },
-      body: JSON.stringify(body)
+    const headers = { 'Content-Type': 'application/json', 'X-YouTube-Client-Name': String(c.id), 'X-YouTube-Client-Version': c.version,
+      ...(visitorData ? { 'X-Goog-Visitor-Id': visitorData } : {}) };
+    if (c.cookies) {
+      const auth = await sidAuthorization(location.origin);
+      if (!auth) throw new Error('not signed in');
+      headers.Authorization = auth; headers['X-Origin'] = location.origin;
+      const delegated = cfg('DELEGATED_SESSION_ID');
+      const idx = cfg('SESSION_INDEX');
+      if (delegated) headers['X-Goog-PageId'] = delegated;
+      if (delegated || idx != null) headers['X-Goog-AuthUser'] = String(idx ?? 0);
+      if (cfg('LOGGED_IN')) headers['X-Youtube-Bootstrap-Logged-In'] = 'true';
+    }
+    // snag_client lets the extension give this request the client's User-Agent (browsers can't set it from JS)
+    const r = await fetch(`/youtubei/v1/player?prettyPrint=false${key ? '&key=' + key : ''}&snag_client=${tag}`, {
+      method: 'POST', credentials: c.cookies ? 'include' : 'omit', headers, body: JSON.stringify(body)
     });
-    if (!r.ok) throw new Error('player ' + r.status);
-    return r.json();
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return { res: await r.json(), playerUrl };
   }
 
   function webResponse(videoId) {
@@ -61,13 +135,31 @@
       let web = null;
       for (let i = 0; i < 20 && !(web = webResponse(id)); i++) await new Promise(r => setTimeout(r, 250));
       const vd = web?.videoDetails || {};
-      let formats = { video: [], audio: [] }, source = 'none', reason = '';
-      try {
-        const it = await innertube(id);
-        if (it?.playabilityStatus?.status === 'OK') { formats = pickFormats(it.streamingData); source = 'android_vr'; }
-        else reason = it?.playabilityStatus?.reason || it?.playabilityStatus?.status || '';
-        if (!vd.title && it?.videoDetails) Object.assign(vd, it.videoDetails);
-      } catch (e) { reason = e.message; }
+      let formats = { video: [], audio: [] }, source = 'none', reason = '', hlsUrl = null, playerUrl = null;
+      const attempts = [], candidates = [];
+      const order = loggedIn() ? ['tv_downgraded', 'visionos', 'tv_samsung'] : ['visionos', 'tv_samsung'];
+      for (const tag of order) {
+        try {
+          const { res: it, playerUrl: pu } = await innertube(id, tag);
+          const st = it?.playabilityStatus;
+          if (!vd.title && it?.videoDetails) Object.assign(vd, it.videoDetails);
+          if (st?.status !== 'OK') { attempts.push(`${tag}: ${st?.reason || st?.status || 'no answer'}`); continue; }
+          const f = pickFormats(it.streamingData);
+          if (f.audio.length || f.video.length) {
+            let pl = pu;
+            if (!pl && [...f.video, ...f.audio].some(x => x.n || x.s)) { const pid = playerId(); if (pid) pl = `${location.origin}/s/player/${pid}/player_ias.vflset/en_US/base.js`; }
+            candidates.push({ source: tag, playerUrl: pl, ...f });
+            if (![...f.video, ...f.audio].some(x => x.n || x.s)) break; // ready-to-use links: no need to ask further
+            continue;
+          }
+          if (it.streamingData?.hlsManifestUrl && !new URL(it.streamingData.hlsManifestUrl).pathname.includes('/n/')) {
+            hlsUrl = it.streamingData.hlsManifestUrl; source = tag + ' (HLS)'; break;
+          }
+          attempts.push(`${tag}: only SABR streams`);
+        } catch (e) { attempts.push(`${tag}: ${e.message}`); }
+      }
+      reason = attempts.join(' · ');
+      if (!hlsUrl && !formats.audio.length && web?.streamingData?.hlsManifestUrl) { hlsUrl = web.streamingData.hlsManifestUrl; source = 'web (HLS)'; }
       if (!formats.audio.length && web) {
         const f = pickFormats(web.streamingData);
         if (f.audio.length || f.video.length) { formats = f; source = 'web'; }
@@ -79,7 +171,7 @@
           videoId: id, title: vd.title || document.title.replace(/ - YouTube$/, ''), author: vd.author || '',
           duration: Number(vd.lengthSeconds) || 0, live: !!vd.isLiveContent && !vd.lengthSeconds,
           thumbnail: `https://i.ytimg.com/vi/${id}/hqdefault.jpg`, thumbnailHi: thumbs[thumbs.length - 1]?.url || '',
-          pageUrl: location.href, source, reason, ...formats
+          pageUrl: location.href, source, reason, hlsUrl, candidates, video: [], audio: []
         }
       }, location.origin);
     } finally { busy = false; }

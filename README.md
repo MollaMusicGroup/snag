@@ -1,7 +1,15 @@
-# Snag — Media Downloader (v1.1)
+# Snag — Media Downloader (v1.2)
 
 Install: unzip → chrome://extensions → Developer mode → "Load unpacked" → pick this folder
 (if you had v1.0 loaded, remove it first or click its reload ↻ button after replacing the folder).
+
+## New in 1.2
+- YouTube engine rebuilt to match yt-dlp 2026.12.12:
+  signed in → YouTube TV client with your login cookies (SAPISIDHASH auth, like `--cookies-from-browser`),
+  links deciphered by yt-dlp's own challenge solver (yt-dlp/ejs, bundled, runs in a sandboxed page);
+  then the visionOS and Samsung-TV clients as fallbacks — same order and User-Agents as yt-dlp.
+- Downloaded items leave "This page" and live in Downloads; "Show downloaded" brings them back.
+- Hover a YouTube card's details line to see which client worked (or why each one failed).
 
 ## New in 1.1
 - **YouTube**: videos, Shorts and music videos — every quality YouTube offers, plus audio-only.

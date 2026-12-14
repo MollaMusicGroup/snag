@@ -69,10 +69,10 @@ chrome.webRequest.onHeadersReceived.addListener(details => {
     else if (statusCode === 200) { const cl = Number(header(responseHeaders, 'content-length')); if (cl > 0) size = cl; }
     const key = url.replace(/([?&])(range|bytestart|byteend)=[^&]*/gi, '$1');
     if (!markSeen(tabId, key)) return;
-    addFileItem(tabId, { url: key, ext, mime, size, ts: details.timeStamp });
+    addFileItem(tabId, { url: key, ext, mime, size, ts: details.timeStamp, docs: [details.documentId, details.parentDocumentId].filter(Boolean) });
   } else {
     if (!markSeen(tabId, url)) return;
-    addHlsItem(tabId, url, details.timeStamp);
+    addHlsItem(tabId, url, details.timeStamp, null, [details.documentId, details.parentDocumentId].filter(Boolean));
   }
 }, { urls: ['<all_urls>'], types: ['media', 'xmlhttprequest', 'other', 'object', 'sub_frame'] }, ['responseHeaders']);
 
@@ -96,22 +96,22 @@ async function probeSize(url) {
 
 const thumbCache = new Map(); // tabId -> Promise<url>
 function pageThumb(tabId) {
-  if (!thumbCache.has(tabId)) thumbCache.set(tabId, chrome.scripting.executeScript({ target: { tabId }, func: () => {
+  if (!thumbCache.has(tabId)) thumbCache.set(tabId, Promise.race([new Promise(r => setTimeout(() => r(''), 1500)), chrome.scripting.executeScript({ target: { tabId }, injectImmediately: true, func: () => {
     const m = s => document.querySelector(s)?.getAttribute('content');
     const v = [...document.querySelectorAll('video[poster]')].map(x => x.poster).find(Boolean);
     const u = v || m('meta[property="og:image"]') || m('meta[name="twitter:image"]') || '';
     try { return u ? new URL(u, location.href).href : ''; } catch { return ''; }
-  } }).then(r => r?.[0]?.result || '').catch(() => ''));
+  } }).then(r => r?.[0]?.result || '').catch(() => '')]));
   return thumbCache.get(tabId);
 }
 
-async function addFileItem(tabId, { url, ext, mime, size, ts = Date.now() }) {
+async function addFileItem(tabId, { url, ext, mime, size, ts = Date.now(), docs = [] }) {
   const info = await tabInfo(tabId);
   info.thumbnail = await pageThumb(tabId);
   const item = {
     id: crypto.randomUUID(), tabId, kind: 'file', url, ext, mime, size, sizeApprox: false, thumbnail: info.thumbnail,
     title: info.title, pageUrl: info.pageUrl, favicon: info.favicon, site: hostOf(info.pageUrl || url),
-    isAudio: /^audio\//.test(mime) || /^(mp3|m4a|aac|ogg|oga|opus|wav|flac)$/.test(ext), ts
+    isAudio: /^audio\//.test(mime) || /^(mp3|m4a|aac|ogg|oga|opus|wav|flac)$/.test(ext), ts, docs
   };
   await withTab(tabId, async () => {
     const list = await getMedia(tabId);
@@ -139,7 +139,7 @@ async function fetchText(url) {
   return r.text();
 }
 
-async function addHlsItem(tabId, url, ts = Date.now()) {
+async function addHlsItem(tabId, url, ts = Date.now(), extra = null, docs = []) {
   let text;
   try { text = await fetchText(url); } catch { return; }
   if (!text.includes('#EXTM3U')) return;
@@ -147,7 +147,7 @@ async function addHlsItem(tabId, url, ts = Date.now()) {
   const thumbnail = await pageThumb(tabId);
   const base = {
     id: crypto.randomUUID(), tabId, kind: 'hls', url, thumbnail, ext: 'mp4', mime: 'application/vnd.apple.mpegurl',
-    title: info.title, pageUrl: info.pageUrl, favicon: info.favicon, site: hostOf(info.pageUrl || url), ts
+    title: info.title, pageUrl: info.pageUrl, favicon: info.favicon, site: hostOf(info.pageUrl || url), ts, docs, ...(extra || {})
   };
 
   if (isMaster(text)) {
@@ -200,7 +200,8 @@ chrome.webNavigation.onCommitted.addListener(d => {
   thumbCache.delete(d.tabId);
   // keep anything requested after this navigation committed (events can arrive out of order)
   const keep = async () => {
-    const list = (await getMedia(d.tabId)).filter(i => i.ts >= d.timeStamp);
+    // keep what belongs to the new document (Chrome document ids), or — when unknown — what arrived after the commit
+    const list = (await getMedia(d.tabId)).filter(i => i.docs?.length ? i.docs.includes(d.documentId) : i.ts >= d.timeStamp);
     seenUrls.set(d.tabId, new Set(list.flatMap(i => [i.url, ...(i.variants || []).map(v => v.url), ...(i.audioOnly || []).map(a => a.url)])));
     await setMedia(d.tabId, list);
   };
@@ -210,17 +211,27 @@ chrome.tabs.onRemoved.addListener(tabId => { seenUrls.delete(tabId); chrome.stor
 
 /* ───────────────────────── YouTube ───────────────────────── */
 
-const VR_UA = 'com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip';
+// Same User-Agents yt-dlp sends for each YouTube client — for the player API call and for the stream downloads.
+const UA = {
+  tv_downgraded: 'Mozilla/5.0 (ChromiumStylePlatform) Cobalt/Version',
+  tv_samsung: 'Mozilla/5.0 (SMART-TV; Linux; Tizen 2.4.0) AppleWebKit/538.1 (KHTML, like Gecko) Version/2.4.0 TV Safari/538.1',
+  visionos: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15'
+};
+const uaRule = (id, ua, condition, strip = true) => ({
+  id, priority: 5, condition,
+  action: { type: 'modifyHeaders', requestHeaders: [{ header: 'user-agent', operation: 'set', value: ua },
+    ...(strip ? [{ header: 'origin', operation: 'remove' }, { header: 'referer', operation: 'remove' }] : [])] }
+});
 async function installStaticRules() {
   await chrome.declarativeNetRequest.updateSessionRules({
-    removeRuleIds: [1, 2],
-    addRules: [{
-      id: 1, priority: 5,
-      action: { type: 'modifyHeaders', requestHeaders: [
-        { header: 'user-agent', operation: 'set', value: VR_UA },
-        { header: 'origin', operation: 'remove' }, { header: 'referer', operation: 'remove' }] },
-      condition: { requestDomains: ['googlevideo.com'], urlFilter: 'c=ANDROID_VR' }
-    }]
+    removeRuleIds: [1, 2, 3, 4, 5, 6],
+    addRules: [
+      uaRule(1, UA.visionos, { requestDomains: ['googlevideo.com'], urlFilter: 'c=VISIONOS' }),
+      uaRule(2, UA.tv_downgraded, { requestDomains: ['googlevideo.com'], urlFilter: 'c=TVHTML5' }),
+      uaRule(3, UA.tv_downgraded, { requestDomains: ['youtube.com'], urlFilter: 'snag_client=tv_downgraded' }, false),
+      uaRule(4, UA.visionos, { requestDomains: ['youtube.com'], urlFilter: 'snag_client=visionos' }, false),
+      uaRule(5, UA.tv_samsung, { requestDomains: ['youtube.com'], urlFilter: 'snag_client=tv_samsung' }, false)
+    ]
   }).catch(e => console.warn('static rules', e));
 }
 installStaticRules();
@@ -235,8 +246,49 @@ function codecName(c) {
   return c.split('.')[0].toUpperCase();
 }
 
+// Decipher signatureCipher + n-parameter with yt-dlp's EJS solver (runs in the offscreen sandbox)
+async function solveYt(d) { // mutates d.video / d.audio
+  const all = [...d.video, ...d.audio];
+  const n = [...new Set(all.map(f => f.n).filter(Boolean))];
+  const sig = [...new Set(all.map(f => f.s).filter(Boolean))];
+  if (!n.length && !sig.length) return null;
+  if (!d.playerUrl) return 'no player JS to solve YouTube\'s challenge';
+  await ensureOffscreen();
+  const r = await chrome.runtime.sendMessage({ target: 'offscreen', type: 'yt-solve', playerUrl: d.playerUrl, n, sig });
+  if (!r?.ok) return 'challenge solver: ' + (r?.error || 'no answer');
+  const fix = f => {
+    let url = f.url;
+    if (f.s) { const v = r.sig[f.s]; if (!v) return null; url += `&${f.sp}=${encodeURIComponent(v)}`; }
+    if (f.n) { const v = r.n[f.n]; if (!v) return null; const u = new URL(url); u.searchParams.set('n', v); url = u.href; }
+    return { ...f, url, s: null, n: null };
+  };
+  d.video = d.video.map(fix).filter(Boolean);
+  d.audio = d.audio.map(fix).filter(Boolean);
+  return null;
+}
+
 async function addYtItem(tabId, d) {
   const info = await tabInfo(tabId);
+  // try each client's formats in order (like yt-dlp), keep the first that yields usable links
+  const notes = d.reason ? [d.reason] : [];
+  for (const cand of d.candidates || []) {
+    const c = { ...cand };
+    try {
+      const err = await solveYt(c);
+      if (err) { notes.push(`${c.source}: ${err}`); continue; }
+    } catch (e) { notes.push(`${c.source}: ${e.message}`); continue; }
+    if (c.video.length || c.audio.length) { d.video = c.video; d.audio = c.audio; d.source = c.source; break; }
+    notes.push(`${c.source}: no links left after solving`);
+  }
+  d.reason = notes.join(' · ');
+  if (!d.video.length && !d.audio.length && d.hlsUrl) {
+    // fall back to YouTube's HLS stream (up to 1080p) through the regular stream downloader
+    markSeen(tabId, d.hlsUrl);
+    await withTab(tabId, async () => setMedia(tabId, (await getMedia(tabId)).filter(i => i.kind !== 'yt' && i.videoId !== d.videoId)));
+    await addHlsItem(tabId, d.hlsUrl, Date.now(), { title: d.title, author: d.author, thumbnail: d.thumbnail, thumbnailHi: d.thumbnailHi,
+      site: 'youtube.com', videoId: d.videoId, ytVia: d.source, duration: d.duration }, d.docs || []);
+    return;
+  }
   // best first: resolution, then fps, then bitrate. Keep at most 2 codecs per resolution.
   const video = [...d.video].sort((a, b) => (b.height - a.height) || (b.fps - a.fps) || (b.bitrate - a.bitrate))
     .filter((v, i, arr) => arr.filter((x, j) => j < i && x.height === v.height && x.fps === v.fps).length < 2)
@@ -249,10 +301,13 @@ async function addYtItem(tabId, d) {
     title: d.title, author: d.author, site: 'youtube.com', favicon: info.favicon, thumbnail: d.thumbnail, thumbnailHi: d.thumbnailHi,
     duration: d.duration, live: d.live, video, audio, source: d.source, reason: d.reason,
     ext: v0 ? muxExt(v0.codecs, a0?.codecs) : 'm4a', quality: v0?.label || '',
-    size: (v0?.size || 0) + (a0?.size || 0) || null, sizeApprox: false, ts: Date.now()
+    size: (v0?.size || 0) + (a0?.size || 0) || null, sizeApprox: false, ts: Date.now(), docs: d.docs || []
   };
   await withTab(tabId, async () => {
-    const list = (await getMedia(tabId)).filter(i => i.kind !== 'yt');
+    const prev = await getMedia(tabId);
+    // YouTube re-reports the same video on in-page navigation — keep it hidden if it was already downloaded
+    if (prev.some(i => i.kind === 'yt' && i.videoId === item.videoId && i.hidden)) item.hidden = true;
+    const list = prev.filter(i => i.kind !== 'yt');
     list.unshift(item); await setMedia(tabId, list);
   });
 }
@@ -548,7 +603,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
         if (job) await finishJob(job, { state: msg.cancelled ? 'cancelled' : 'error', error: msg.cancelled ? null : msg.error });
         return true;
       }
-      case 'yt-info': if (sender.tab) await addYtItem(sender.tab.id, msg.data); return true;
+      case 'yt-info': if (sender.tab) await addYtItem(sender.tab.id, { ...msg.data, docs: sender.documentId ? [sender.documentId] : [] }); return true;
       case 'yt-refresh': if (msg.tabId) chrome.tabs.sendMessage(msg.tabId, { type: 'yt-refresh' }).catch(() => {}); return true;
       case 'openSidePanel':
         await chrome.sidePanel.open({ windowId: msg.windowId });

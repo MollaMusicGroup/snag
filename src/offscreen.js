@@ -4,8 +4,63 @@ import { makeAudio, mux, abortFF, FF_LIMIT } from './ff.js';
 
 const ctls = new Map(); // jobId -> controller
 
+/* ───────── YouTube JS challenge solver (yt-dlp/ejs running in a sandboxed iframe) ───────── */
+
+let solverFrame = null, solverReady = null, solveSeq = 0;
+const solveWaiters = new Map();
+function solverWindow() {
+  if (!solverReady) solverReady = new Promise(res => {
+    solverFrame = document.createElement('iframe');
+    solverFrame.src = chrome.runtime.getURL('sandbox/solver.html');
+    window.addEventListener('message', e => {
+      if (e.source !== solverFrame.contentWindow) return;
+      if (e.data?.ready) return res(solverFrame.contentWindow);
+      const w = solveWaiters.get(e.data?.id);
+      if (w) { solveWaiters.delete(e.data.id); e.data.error ? w.rej(new Error(e.data.error)) : w.res(e.data.output); }
+    });
+    document.body.append(solverFrame);
+  });
+  return solverReady;
+}
+async function runSolver(input) {
+  const win = await solverWindow();
+  const id = 's' + (++solveSeq);
+  return new Promise((res, rej) => {
+    solveWaiters.set(id, { res, rej });
+    win.postMessage({ id, input }, '*');
+    setTimeout(() => { if (solveWaiters.delete(id)) rej(new Error('solver timed out')); }, 60000);
+  });
+}
+
+const playerCache = new Map(); // playerUrl -> { preprocessed } (raw text only until first solve)
+async function solveChallenges(playerUrl, n, sig) {
+  const requests = [];
+  if (n.length) requests.push({ type: 'n', challenges: n });
+  if (sig.length) requests.push({ type: 'sig', challenges: sig });
+  if (!requests.length) return { n: {}, sig: {} };
+  let cached = playerCache.get(playerUrl), out;
+  if (cached?.preprocessed) {
+    out = await runSolver({ type: 'preprocessed', preprocessed_player: cached.preprocessed, requests });
+  } else {
+    const r = await fetch(playerUrl);
+    if (!r.ok) throw new Error('player JS HTTP ' + r.status);
+    out = await runSolver({ type: 'player', player: await r.text(), requests, output_preprocessed: true });
+    if (out.preprocessed_player) playerCache.set(playerUrl, { preprocessed: out.preprocessed_player });
+  }
+  const result = { n: {}, sig: {} };
+  out.responses.forEach((resp, i) => {
+    if (resp.type !== 'result') throw new Error(`${requests[i].type} challenge: ${resp.error}`);
+    Object.assign(result[requests[i].type], resp.data);
+  });
+  return result;
+}
+
 chrome.runtime.onMessage.addListener((msg, _s, reply) => {
   if (msg.target !== 'offscreen') return;
+  if (msg.type === 'yt-solve') {
+    solveChallenges(msg.playerUrl, msg.n || [], msg.sig || []).then(r => reply({ ok: true, ...r }), e => reply({ ok: false, error: e.message }));
+    return true;
+  }
   const c = ctls.get(msg.jobId);
   switch (msg.type) {
     case 'job-start': run(msg.job, msg.settings); break;

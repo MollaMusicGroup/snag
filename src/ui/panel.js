@@ -10,6 +10,7 @@ document.body.classList.add('mode-' + mode);
 
 let settings, tabId, windowId, media = [], jobs = [], dirHandle = null;
 const openCards = new Set();
+let showDownloaded = false;
 const live = new Map(); // downloadId -> {bytes, t, speed}
 
 function toast(t) {
@@ -50,7 +51,7 @@ async function loadMedia() {
 function visibleMedia() {
   const min = (settings.minSizeKB || 0) * 1024;
   // audio is always kept unless it's a tiny UI sound
-  return media.filter(m => !m.hidden && (m.kind !== 'file' || !m.size || m.size >= (m.isAudio ? Math.min(min, 30 * 1024) : min)))
+  return media.filter(m => (showDownloaded || !m.hidden) && (m.kind !== 'file' || !m.size || m.size >= (m.isAudio ? Math.min(min, 30 * 1024) : min)))
     .sort((a, b) => (b.kind === 'hls') - (a.kind === 'hls') || (b.size || 0) - (a.size || 0));
 }
 
@@ -115,8 +116,17 @@ function renderMedia() {
   const list = $('#media-list');
   const items = visibleMedia();
   $('#media-empty').hidden = items.length > 0;
-  $('#btn-all').hidden = items.length < 2;
-  const pill = $('#cnt-media'); pill.textContent = items.length; pill.hidden = !items.length;
+  const done = media.some(m => m.hidden);
+  const nHidden = media.filter(m => m.hidden).length;
+  $('#btn-shown').hidden = !nHidden;
+  $('#btn-shown').textContent = showDownloaded ? 'Hide downloaded' : `Show downloaded (${nHidden})`;
+  $('#media-empty').querySelector('b').textContent = done ? 'All caught up' : 'No media detected yet';
+  $('#media-empty').querySelector('.muted').textContent = done
+    ? 'Everything found on this page is in Downloads. Play another video to find more.'
+    : 'Play the video on this page — Snag picks it up as soon as it starts streaming.';
+  $('#btn-all').hidden = items.filter(m => !m.hidden).length < 2;
+  const nNew = items.filter(m => !m.hidden).length;
+  const pill = $('#cnt-media'); pill.textContent = nNew; pill.hidden = !nNew;
 
   const keep = new Set(items.map(i => i.id));
   $$('.media', list).forEach(c => { if (!keep.has(c.dataset.id)) { stopPreview($('.preview', c)); c.remove(); } });
@@ -146,6 +156,7 @@ function renderMedia() {
     else if (ch) meta.push(sizeHtml(ch.size, !!ch.approx));
     if (m.drm) meta.push('<span class="warn">DRM protected</span>');
     $('.m-meta', card).innerHTML = meta.join('<span>·</span>');
+    $('.m-meta', card).title = m.kind === 'yt' ? `YouTube client: ${m.source || '—'}${m.reason ? '\n' + m.reason : ''}` : '';
 
     const warn = $('.m-warn', card);
     warn.hidden = !noStreams;
@@ -155,6 +166,8 @@ function renderMedia() {
     $('.quick-audio', card).hidden = off || m.isAudio || m.live;
     $('.thumb', card).disabled = off && !m.thumbnail;
 
+    card.classList.toggle('downloaded', !!m.hidden);
+    card.classList.remove('leaving'); // still listed ("Show downloaded" is on)
     if (isNew) {
       if (!off) fillOptions(card, m);
       if (openCards.has(m.id)) toggleCard(card, true);
@@ -247,8 +260,12 @@ function wireMediaCard(card, m0) {
     if (!(await ensureDiskAccess(opts.target || settings.target))) opts.target = 'downloads';
     const job = await send({ type: 'download', item: m, opts });
     if (job?.error) return toast(job.error);
-    toast(opts.mode === 'audio' ? 'Audio download started' : 'Download started');
-    if (opened && !quick) toggleCard(card, false);
+    // downloaded → move it off "This page"; it now lives in Downloads
+    stopPreview($('.preview', card));
+    if (!showDownloaded) card.classList.add('leaving');
+    if (opened) toggleCard(card, false);
+    await send({ type: 'hideMedia', tabId, id: m.id });
+    toast(opts.mode === 'audio' ? 'Audio download started → Downloads' : 'Download started → Downloads');
   };
   $('.dl', card).onclick = () => go({ quick: true });
   $('.quick-audio', card).onclick = () => go({ quick: true, audio: true });
@@ -262,11 +279,13 @@ async function ensureDiskAccess(target) {
 }
 
 $('#btn-clear').onclick = () => send({ type: 'clearMedia', tabId });
+$('#btn-shown').onclick = () => { showDownloaded = !showDownloaded; renderMedia(); };
 $('#btn-all').onclick = async () => {
   if (!(await ensureDiskAccess(settings.target))) { /* falls back to Downloads */ }
-  for (const m of visibleMedia().filter(m => !m.drm && !m.live && !(m.kind === 'yt' && !m.audio.length && !m.video.length))) {
+  for (const m of visibleMedia().filter(m => !m.hidden && !m.drm && !m.live && !(m.kind === 'yt' && !m.audio.length && !m.video.length))) {
     const ch = defaultChoice(m, settings.defaultMode === 'audio');
-    await send({ type: 'download', item: m, opts: { mode: ch.mode, videoItag: ch.videoItag, audioItag: ch.audioItag, variantUrl: ch.variantUrl, audioOnlyUrl: ch.audioOnlyUrl } });
+    const job = await send({ type: 'download', item: m, opts: { mode: ch.mode, videoItag: ch.videoItag, audioItag: ch.audioItag, variantUrl: ch.variantUrl, audioOnlyUrl: ch.audioOnlyUrl } });
+    if (!job?.error) await send({ type: 'hideMedia', tabId, id: m.id });
   }
   toast('All downloads started'); show('jobs');
 };
