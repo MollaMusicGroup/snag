@@ -5,7 +5,11 @@ export const DEFAULT_SETTINGS = {
   folder: 'Snag',                   // sub-folder inside the browser's Downloads folder ('' = root)
   target: 'downloads',              // 'downloads' | 'disk' (folder picked via File System Access) | 'ask' (Save-As dialog)
   diskFolderName: '',
-  hlsToMp4: true,                   // remux HLS .ts into .mp4
+  hlsToMp4: true,
+  defaultMode: 'video',             // 'video' | 'audio'
+  audioFormat: 'original',          // 'original' (best, no re-encode) | 'wav' | 'flac' | 'mp3'  — conversions are 44.1 kHz / 16-bit, MP3 320 kbps
+  alsoAudio: true,                  // save a separate audio file with every video
+  embedCover: true,                 // put the thumbnail in MP3/FLAC/M4A as cover art                   // remux HLS .ts into .mp4
   concurrency: 6,                   // parallel segment downloads for HLS
   minSizeKB: 150,                   // hide detected files smaller than this (unknown sizes always shown)
   notify: true,

@@ -1,9 +1,9 @@
 {
   "manifest_version": 3,
-  "name": "Snag — Media Downloader",
+  "name": "Snag \u2014 Media Downloader",
   "short_name": "Snag",
-  "version": "1.0.0",
-  "description": "Detects video & audio on any page and downloads it — HLS to MP4, live recording, custom folders & names, real progress. No limits.",
+  "version": "1.1.0",
+  "description": "Detects video & audio on any page (incl. YouTube) and downloads it \u2014 previews, HLS to MP4, WAV/FLAC/MP3 conversion, custom folders & names, real progress.",
   "permissions": [
     "tabs",
     "downloads",
@@ -15,19 +15,64 @@
     "sidePanel",
     "notifications",
     "contextMenus",
-    "declarativeNetRequestWithHostAccess"
+    "declarativeNetRequestWithHostAccess",
+    "scripting"
   ],
-  "host_permissions": ["<all_urls>"],
-  "background": { "service_worker": "background.js", "type": "module" },
+  "host_permissions": [
+    "<all_urls>"
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
   "action": {
     "default_title": "Snag",
     "default_popup": "ui/panel.html",
-    "default_icon": { "16": "icons/icon16.png", "32": "icons/icon32.png", "48": "icons/icon48.png", "128": "icons/icon128.png" }
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
   },
-  "side_panel": { "default_path": "ui/panel.html?mode=side" },
-  "icons": { "16": "icons/icon16.png", "32": "icons/icon32.png", "48": "icons/icon48.png", "128": "icons/icon128.png" },
+  "side_panel": {
+    "default_path": "ui/panel.html?mode=side"
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
   "commands": {
-    "_execute_action": { "suggested_key": { "default": "Alt+Shift+S" } }
+    "_execute_action": {
+      "suggested_key": {
+        "default": "Alt+Shift+S"
+      }
+    }
   },
-  "content_security_policy": { "extension_pages": "script-src 'self'; object-src 'self'" }
+  "content_security_policy": {
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "*://*.youtube.com/*"
+      ],
+      "js": [
+        "content/yt_main.js"
+      ],
+      "world": "MAIN",
+      "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "*://*.youtube.com/*"
+      ],
+      "js": [
+        "content/yt_bridge.js"
+      ],
+      "run_at": "document_start"
+    }
+  ]
 }

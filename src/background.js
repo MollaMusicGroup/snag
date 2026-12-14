@@ -9,7 +9,7 @@ const SEGMENT_EXT = /\.(ts|m4s|aac\.ts|cmfv|cmfa|key|vtt)(?:$|[?#])/i;
 const HLS_MIME = /mpegurl/i;
 const MEDIA_MIME = /^(video|audio)\//i;
 const SKIP_MIME = /(mp2t|video\/iso\.segment|audio\/mpegurl)/i;
-const SKIP_HOSTS = /(^|\.)googlevideo\.com$/i; // YouTube streams are split + signed; not supported
+const SKIP_HOSTS = /(^|\.)(googlevideo\.com|ytimg\.com)$/i; // YouTube is handled by content/yt_main.js
 
 const header = (headers, name) => headers?.find(h => h.name.toLowerCase() === name)?.value;
 
@@ -94,10 +94,22 @@ async function probeSize(url) {
   return null;
 }
 
+const thumbCache = new Map(); // tabId -> Promise<url>
+function pageThumb(tabId) {
+  if (!thumbCache.has(tabId)) thumbCache.set(tabId, chrome.scripting.executeScript({ target: { tabId }, func: () => {
+    const m = s => document.querySelector(s)?.getAttribute('content');
+    const v = [...document.querySelectorAll('video[poster]')].map(x => x.poster).find(Boolean);
+    const u = v || m('meta[property="og:image"]') || m('meta[name="twitter:image"]') || '';
+    try { return u ? new URL(u, location.href).href : ''; } catch { return ''; }
+  } }).then(r => r?.[0]?.result || '').catch(() => ''));
+  return thumbCache.get(tabId);
+}
+
 async function addFileItem(tabId, { url, ext, mime, size, ts = Date.now() }) {
   const info = await tabInfo(tabId);
+  info.thumbnail = await pageThumb(tabId);
   const item = {
-    id: crypto.randomUUID(), tabId, kind: 'file', url, ext, mime, size, sizeApprox: false,
+    id: crypto.randomUUID(), tabId, kind: 'file', url, ext, mime, size, sizeApprox: false, thumbnail: info.thumbnail,
     title: info.title, pageUrl: info.pageUrl, favicon: info.favicon, site: hostOf(info.pageUrl || url),
     isAudio: /^audio\//.test(mime) || /^(mp3|m4a|aac|ogg|oga|opus|wav|flac)$/.test(ext), ts
   };
@@ -132,8 +144,9 @@ async function addHlsItem(tabId, url, ts = Date.now()) {
   try { text = await fetchText(url); } catch { return; }
   if (!text.includes('#EXTM3U')) return;
   const info = await tabInfo(tabId);
+  const thumbnail = await pageThumb(tabId);
   const base = {
-    id: crypto.randomUUID(), tabId, kind: 'hls', url, ext: 'mp4', mime: 'application/vnd.apple.mpegurl',
+    id: crypto.randomUUID(), tabId, kind: 'hls', url, thumbnail, ext: 'mp4', mime: 'application/vnd.apple.mpegurl',
     title: info.title, pageUrl: info.pageUrl, favicon: info.favicon, site: hostOf(info.pageUrl || url), ts
   };
 
@@ -184,6 +197,7 @@ async function addHlsItem(tabId, url, ts = Date.now()) {
 
 chrome.webNavigation.onCommitted.addListener(d => {
   if (d.frameId !== 0) return;
+  thumbCache.delete(d.tabId);
   // keep anything requested after this navigation committed (events can arrive out of order)
   const keep = async () => {
     const list = (await getMedia(d.tabId)).filter(i => i.ts >= d.timeStamp);
@@ -193,6 +207,55 @@ chrome.webNavigation.onCommitted.addListener(d => {
   withTab(d.tabId, keep);
 });
 chrome.tabs.onRemoved.addListener(tabId => { seenUrls.delete(tabId); chrome.storage.session.remove(mediaKey(tabId)); });
+
+/* ───────────────────────── YouTube ───────────────────────── */
+
+const VR_UA = 'com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip';
+async function installStaticRules() {
+  await chrome.declarativeNetRequest.updateSessionRules({
+    removeRuleIds: [1, 2],
+    addRules: [{
+      id: 1, priority: 5,
+      action: { type: 'modifyHeaders', requestHeaders: [
+        { header: 'user-agent', operation: 'set', value: VR_UA },
+        { header: 'origin', operation: 'remove' }, { header: 'referer', operation: 'remove' }] },
+      condition: { requestDomains: ['googlevideo.com'], urlFilter: 'c=ANDROID_VR' }
+    }]
+  }).catch(e => console.warn('static rules', e));
+}
+installStaticRules();
+
+function codecName(c) {
+  c = (c || '').toLowerCase();
+  if (c.startsWith('avc')) return 'H.264';
+  if (c.startsWith('vp09') || c.startsWith('vp9')) return 'VP9';
+  if (c.startsWith('av01')) return 'AV1';
+  if (c.startsWith('mp4a')) return 'AAC';
+  if (c.startsWith('opus')) return 'Opus';
+  return c.split('.')[0].toUpperCase();
+}
+
+async function addYtItem(tabId, d) {
+  const info = await tabInfo(tabId);
+  // best first: resolution, then fps, then bitrate. Keep at most 2 codecs per resolution.
+  const video = [...d.video].sort((a, b) => (b.height - a.height) || (b.fps - a.fps) || (b.bitrate - a.bitrate))
+    .filter((v, i, arr) => arr.filter((x, j) => j < i && x.height === v.height && x.fps === v.fps).length < 2)
+    .map(v => ({ ...v, codec: codecName(v.codecs), label: v.label || `${v.height}p` }));
+  const audio = [...d.audio].sort((a, b) => (b.isDefault - a.isDefault) || (a.drc - b.drc) || (b.bitrate - a.bitrate))
+    .map(a => ({ ...a, codec: codecName(a.codecs) }));
+  const a0 = audio[0], v0 = video[0];
+  const item = {
+    id: crypto.randomUUID(), tabId, kind: 'yt', videoId: d.videoId, url: d.pageUrl, pageUrl: d.pageUrl,
+    title: d.title, author: d.author, site: 'youtube.com', favicon: info.favicon, thumbnail: d.thumbnail, thumbnailHi: d.thumbnailHi,
+    duration: d.duration, live: d.live, video, audio, source: d.source, reason: d.reason,
+    ext: v0 ? muxExt(v0.codecs, a0?.codecs) : 'm4a', quality: v0?.label || '',
+    size: (v0?.size || 0) + (a0?.size || 0) || null, sizeApprox: false, ts: Date.now()
+  };
+  await withTab(tabId, async () => {
+    const list = (await getMedia(tabId)).filter(i => i.kind !== 'yt');
+    list.unshift(item); await setMedia(tabId, list);
+  });
+}
 
 /* ───────────────────────── jobs ───────────────────────── */
 
@@ -216,14 +279,14 @@ async function updateJob(id, patch, immediate) {
   return j;
 }
 
-let ruleSeq = 1;
+let ruleSeq = 1; // per-job rule ids are >= 1000; ids < 1000 are static
 const jobRules = new Map(); // jobId -> [ruleIds]
 async function addRefererRules(jobId, hosts, pageUrl) {
   if (!pageUrl || !/^https?:/.test(pageUrl)) return;
   const ids = [];
   const { origin } = new URL(pageUrl);
   const rules = [...new Set(hosts.filter(Boolean))].map(h => {
-    const id = (Date.now() % 1e6) * 100 + (ruleSeq++ % 100);
+    const id = 1000 + (Date.now() % 1e6) * 100 + (ruleSeq++ % 100);
     ids.push(id);
     return {
       id, priority: 1,
@@ -265,38 +328,78 @@ async function rememberFolder(folder) {
   await saveSettings({ recentFolders: recent });
 }
 
+const AUDIO_EXT_BY_CODEC = { opus: 'opus', mp4a: 'm4a', aac: 'm4a', mp3: 'mp3', vorbis: 'ogg', flac: 'flac' };
+function audioExtFor(fmt, codecs) {
+  if (fmt && fmt !== 'original') return fmt;
+  const c = (codecs || '').toLowerCase();
+  for (const k in AUDIO_EXT_BY_CODEC) if (c.includes(k)) return AUDIO_EXT_BY_CODEC[k];
+  return null; // decided after probing
+}
+function muxExt(vc, ac) {
+  vc = (vc || '').toLowerCase(); ac = (ac || '').toLowerCase();
+  if (/^(vp9|vp09|vp8|av01)/.test(vc) && (!ac || /^(opus|vorbis)/.test(ac))) return 'webm';
+  return 'mp4';
+}
+const bestAudio = list => [...(list || [])].sort((a, b) => (b.isDefault - a.isDefault) || (a.drc - b.drc) || (b.bitrate - a.bitrate))[0];
+
 async function startDownload(item, opts) {
   const s = await getSettings();
-  const variant = item.kind === 'hls' ? (item.variants.find(v => v.url === opts.variantUrl) || item.variants[0]) : null;
-  const audioOnly = item.kind === 'hls' && opts.audioOnlyUrl ? item.audioOnly.find(a => a.url === opts.audioOnlyUrl) : null;
-  const ext = item.kind === 'hls' ? (audioOnly ? 'm4a' : (s.hlsToMp4 ? 'mp4' : 'ts')) : item.ext;
-  const quality = audioOnly ? 'audio' : variant?.label || item.quality || '';
+  const mode = opts.mode || (item.isAudio ? 'audio' : s.defaultMode);
+  const audioFormat = opts.audioFormat || s.audioFormat;
+  const tooBig = item.kind === 'file' && (item.size || 0) > 1.6 * 1024 ** 3; // beyond what FFmpeg-in-the-browser can hold
+  const alsoAudio = mode === 'video' && (opts.alsoAudio ?? s.alsoAudio) && !item.isAudio && !tooBig;
+  let src = {}, quality = '', ext, total = null, totalApprox = false;
+
+  if (item.kind === 'yt') {
+    const a = item.audio.find(x => x.itag === opts.audioItag) || bestAudio(item.audio);
+    const v = mode === 'video' ? (item.video.find(x => x.itag === opts.videoItag) || item.video[0]) : null;
+    if (!a && !v) throw new Error('No downloadable streams for this video');
+    src = { videoUrl: v?.url || null, videoSize: v?.size || null, videoCodecs: v?.codecs || '',
+            audioUrl: a?.url || null, audioSize: a?.size || null, audioCodecs: a?.codecs || '' };
+    quality = v ? `${v.label}` : `audio ${Math.round((a?.bitrate || 0) / 1000)}k`;
+    ext = v ? muxExt(v.codecs, a?.codecs) : (audioExtFor(audioFormat, a?.codecs) || 'm4a');
+    total = (src.videoSize || 0) + (src.audioSize || 0) || null;
+  } else if (item.kind === 'hls') {
+    const variant = item.variants.find(v => v.url === opts.variantUrl) || item.variants[0];
+    const rendition = opts.audioOnlyUrl ? item.audioOnly.find(x => x.url === opts.audioOnlyUrl) : null;
+    src = mode === 'audio' && rendition ? { url: rendition.url, audioUrl: null, urlIsAudio: true }
+        : { url: variant.url, audioUrl: variant.audioUrl || null };
+    quality = mode === 'audio' ? 'audio' : variant.label;
+    ext = mode === 'audio' ? (audioExtFor(audioFormat, 'mp4a') || 'm4a') : (s.hlsToMp4 ? 'mp4' : 'ts');
+    total = mode === 'audio' ? null : (variant.estSize ?? item.size ?? null); totalApprox = true;
+  } else {
+    src = { url: item.url };
+    quality = mode === 'audio' && !item.isAudio ? 'audio' : '';
+    ext = mode === 'audio' ? (audioExtFor(audioFormat, item.isAudio ? item.ext : '') || 'm4a') : item.ext;
+    total = item.size;
+  }
+
   const name = opts.filename || applyTemplate(s.nameTemplate, { title: item.title, site: item.site, quality, ext });
   let target = opts.target || s.target, saveAs = !!opts.saveAs;
   if (target === 'ask') { target = 'downloads'; saveAs = true; }
   const folder = opts.folder ?? folderFor(s, item.site || '');
+  // FFmpeg is needed for YouTube (separate audio/video), audio extraction/conversion, or the extra audio copy
+  const needsFF = item.kind === 'yt' || mode === 'audio' && (audioFormat !== 'original' || !item.isAudio) || alsoAudio
+    || (item.kind === 'hls' && !!src.audioUrl);
   const job = {
-    id: crypto.randomUUID(), kind: item.kind, state: 'queued', createdAt: Date.now(),
-    url: audioOnly?.url || variant?.url || item.url, audioUrl: audioOnly ? null : (variant?.audioUrl || null),
-    pageUrl: item.pageUrl, title: item.title, site: item.site, favicon: item.favicon, quality, ext,
+    id: crypto.randomUUID(), kind: item.kind, state: 'queued', createdAt: Date.now(), ...src,
+    srcExt: item.ext, isAudio: !!item.isAudio, mode, audioFormat, alsoAudio, needsFF,
+    pageUrl: item.pageUrl, title: item.title, author: item.author || '', site: item.site, favicon: item.favicon,
+    thumbnail: item.thumbnailHi || item.thumbnail || '', quality, ext,
     name: sanitizeName(name), folder: sanitizeFolder(folder), target, saveAs,
-    received: 0, total: audioOnly ? null : (variant?.estSize ?? item.size ?? null),
-    totalApprox: item.kind === 'hls', live: !!item.live, downloadId: null, error: null
+    received: 0, total, totalApprox, live: !!item.live, downloadId: null, error: null,
+    retry: { item, opts }
   };
   const jobs = await loadJobs();
   jobs.unshift(job); persistJobs(true);
   if (target === 'downloads') rememberFolder(job.folder);
 
-  if (item.kind === 'file' && target === 'disk') {
-    await ensureOffscreen();
-    await updateJob(job.id, { state: 'downloading', startedAt: Date.now() }, true);
-    toOffscreen({ type: 'file-start', job, settings: s });
-  } else if (item.kind === 'file') {
+  if (item.kind === 'file' && !needsFF && target !== 'disk') {
     await startBrowserDownload(job);
   } else {
     await ensureOffscreen();
     await updateJob(job.id, { state: 'downloading', startedAt: Date.now() }, true);
-    toOffscreen({ type: 'hls-start', job, settings: s });
+    toOffscreen({ type: 'job-start', job, settings: s });
   }
   return job;
 }
@@ -391,10 +494,8 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       case 'stopLive': toOffscreen({ type: 'hls-stop', jobId: msg.jobId }); return true;
       case 'retry': {
         const job = (await loadJobs()).find(j => j.id === msg.jobId);
-        if (!job) return;
-        const item = { kind: job.kind, url: job.url, ext: job.ext, title: job.title, site: job.site, pageUrl: job.pageUrl, favicon: job.favicon,
-          size: job.total, live: job.live, quality: job.quality, variants: job.kind === 'hls' ? [{ url: job.url, label: job.quality, audioUrl: job.audioUrl, estSize: job.total }] : undefined };
-        return startDownload(item, { filename: job.name, folder: job.folder, target: job.target, saveAs: job.saveAs });
+        if (!job?.retry) return;
+        return startDownload(job.retry.item, { ...job.retry.opts, filename: job.name, folder: job.folder });
       }
       case 'clearHistory': {
         const jobs = await loadJobs();
@@ -424,7 +525,13 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
         try {
           const id = await saveBlob(job, msg.blobUrl, msg.ext, msg.suffix || '');
           blobForDownload.set(id, msg.blobUrl);
-          if (!msg.suffix) await updateJob(job.id, { downloadId: id, ext: msg.ext }, true);
+          if (msg.main) {
+            await updateJob(job.id, { downloadId: id, ext: msg.ext }, true);
+            // tiny files can finish before we recorded the id — catch that here
+            const [d] = await chrome.downloads.search({ id });
+            if (d?.state === 'complete' && job.state !== 'done') await finishJob(job, { state: 'done', received: d.fileSize, total: d.fileSize, totalApprox: false, savedPath: d.filename });
+          }
+          else await updateJob(job.id, { extraDownloadIds: [...(job.extraDownloadIds || []), id] }, true);
         } catch (e) { await finishJob(job, { state: 'error', error: e.message }); }
         return true;
       }
@@ -433,7 +540,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
         if (!job) return;
         // when saved via chrome.downloads, completion is reported by downloads.onChanged
         if (msg.savedToDisk) await finishJob(job, { state: 'done', ...msg.data });
-        else await updateJob(job.id, { ...msg.data }, true);
+        else { const { received, total, ...rest } = msg.data; await updateJob(job.id, rest, true); } // sizes come from downloads.onChanged
         return true;
       }
       case 'hls-error': {
@@ -441,6 +548,8 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
         if (job) await finishJob(job, { state: msg.cancelled ? 'cancelled' : 'error', error: msg.cancelled ? null : msg.error });
         return true;
       }
+      case 'yt-info': if (sender.tab) await addYtItem(sender.tab.id, msg.data); return true;
+      case 'yt-refresh': if (msg.tabId) chrome.tabs.sendMessage(msg.tabId, { type: 'yt-refresh' }).catch(() => {}); return true;
       case 'openSidePanel':
         await chrome.sidePanel.open({ windowId: msg.windowId });
         return true;

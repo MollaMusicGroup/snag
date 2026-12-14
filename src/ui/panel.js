@@ -1,5 +1,6 @@
 import { getSettings, saveSettings, formatBytes, formatDuration, applyTemplate, sanitizeFolder, folderFor } from '../shared.js';
 import { getDirHandle, setDirHandle, clearDirHandle, dirPermission } from '../fsdir.js';
+import { openPreview, stopPreview } from './preview.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -48,11 +49,13 @@ async function loadMedia() {
 
 function visibleMedia() {
   const min = (settings.minSizeKB || 0) * 1024;
-  return media.filter(m => !m.hidden && (m.kind === 'hls' || !m.size || m.size >= min))
+  // audio is always kept unless it's a tiny UI sound
+  return media.filter(m => !m.hidden && (m.kind !== 'file' || !m.size || m.size >= (m.isAudio ? Math.min(min, 30 * 1024) : min)))
     .sort((a, b) => (b.kind === 'hls') - (a.kind === 'hls') || (b.size || 0) - (a.size || 0));
 }
 
 function badgeFor(m) {
+  if (m.kind === 'yt') return ['YT', 'yt'];
   if (m.live) return ['LIVE', 'live'];
   if (m.kind === 'hls') return ['HLS', 'hls'];
   if (m.isAudio) return [m.ext.toUpperCase(), 'audio'];
@@ -62,12 +65,50 @@ function badgeFor(m) {
 function sizeHtml(bytes, approx) {
   return bytes ? `<span class="size">${formatBytes(bytes, { approx })}</span>` : `<span class="unknown">Size unknown</span>`;
 }
+const kbps = b => b ? Math.round(b / 1000) + ' kbps' : '';
+const FMT_NAME = { original: 'Original', wav: 'WAV 44.1/16', flac: 'FLAC 44.1/16', mp3: 'MP3 320' };
 
-function selectedVariant(m, card) {
+/* Every downloadable "choice" for an item: value → description */
+function choices(m) {
+  const out = [];
+  if (m.kind === 'yt') {
+    const a0 = m.audio[0];
+    m.video.forEach(v => out.push({ value: 'v:' + v.itag, mode: 'video', videoItag: v.itag, audioItag: a0?.itag,
+      label: `${v.label}${v.hdr ? ' HDR' : ''} · ${v.codec}`, size: (v.size || 0) + (a0?.size || 0) || null }));
+    m.audio.forEach((a, i) => out.push({ value: 'a:' + a.itag, mode: 'audio', audioItag: a.itag,
+      label: `Audio only · ${a.codec} ${kbps(a.bitrate)}${a.lang ? ' · ' + a.lang : ''}${i === 0 ? ' (best)' : ''}`, size: a.size }));
+  } else if (m.kind === 'hls') {
+    m.variants.forEach(v => out.push({ value: 'h:' + v.url, mode: 'video', variantUrl: v.url,
+      label: v.label + (v.audioUrl ? ' (+ separate audio)' : ''), size: v.estSize, approx: true }));
+    m.audioOnly?.forEach(r => out.push({ value: 'r:' + r.url, mode: 'audio', audioOnlyUrl: r.url, label: `Audio only · ${r.label || 'track'}`, size: null }));
+    if (!m.audioOnly?.length) out.push({ value: 'x', mode: 'audio', variantUrl: m.variants[0]?.url, label: 'Audio only (extract from best quality)', size: null });
+  } else if (m.isAudio) {
+    out.push({ value: 'f', mode: 'audio', label: `Audio · ${m.ext.toUpperCase()}`, size: m.size });
+  } else {
+    out.push({ value: 'f', mode: 'video', label: `Video · ${m.ext.toUpperCase()}`, size: m.size });
+    out.push({ value: 'x', mode: 'audio', label: 'Audio only (extract)', size: null });
+  }
+  return out;
+}
+const defaultChoice = (m, wantAudio) => {
+  const cs = choices(m);
+  return (wantAudio || m.isAudio ? cs.find(c => c.mode === 'audio') : null) || cs[0];
+};
+function currentChoice(m, card) {
   const v = card?.querySelector('.q')?.value;
-  if (!v) return { variant: m.variants?.[0] };
-  if (v.startsWith('audio:')) return { audioOnly: m.audioOnly.find(a => a.url === v.slice(6)) };
-  return { variant: m.variants.find(x => x.url === v) };
+  return choices(m).find(c => c.value === v) || defaultChoice(m, settings.defaultMode === 'audio');
+}
+
+function outExt(m, ch, fmt) {
+  if (ch.mode === 'audio') {
+    if (fmt !== 'original') return fmt;
+    if (m.kind === 'yt') { const a = m.audio.find(x => x.itag === ch.audioItag); return a?.codec === 'Opus' ? 'opus' : 'm4a'; }
+    if (m.isAudio) return m.ext;
+    return 'm4a';
+  }
+  if (m.kind === 'yt') return m.ext;
+  if (m.kind === 'hls') return settings.hlsToMp4 ? 'mp4' : 'ts';
+  return m.ext;
 }
 
 function renderMedia() {
@@ -77,9 +118,8 @@ function renderMedia() {
   $('#btn-all').hidden = items.length < 2;
   const pill = $('#cnt-media'); pill.textContent = items.length; pill.hidden = !items.length;
 
-  // keep existing cards (preserve inputs the user is typing into)
   const keep = new Set(items.map(i => i.id));
-  $$('.media', list).forEach(c => { if (!keep.has(c.dataset.id)) c.remove(); });
+  $$('.media', list).forEach(c => { if (!keep.has(c.dataset.id)) { stopPreview($('.preview', c)); c.remove(); } });
 
   items.forEach((m, idx) => {
     let card = list.querySelector(`.media[data-id="${m.id}"]`);
@@ -91,52 +131,70 @@ function renderMedia() {
     }
     const [label, cls] = badgeFor(m);
     const b = $('.badge', card); b.textContent = label; b.className = 'badge ' + cls;
+    const img = $('.thumb img', card);
+    if (m.thumbnail && img.getAttribute('src') !== m.thumbnail) { img.src = m.thumbnail; img.hidden = false; img.onerror = () => (img.hidden = true); }
     $('.m-title', card).textContent = m.title || m.url.split('/').pop().split('?')[0];
     $('.m-title', card).title = m.url;
 
-    const { variant, audioOnly } = selectedVariant(m, card);
+    const noStreams = m.kind === 'yt' && !m.video.length && !m.audio.length;
+    const ch = noStreams ? null : currentChoice(m, card);
     const meta = [];
-    if (audioOnly) meta.push('Audio only');
-    else if (variant?.label && variant.label !== 'Default') meta.push(variant.label);
+    if (m.author) meta.push(escapeHtml(m.author));
+    if (ch) meta.push(escapeHtml(ch.mode === 'audio' ? ch.label.replace(/^Audio only · /, '♪ ') : ch.label.replace(/ \(\+ separate audio\)/, '')));
     if (m.duration) meta.push(formatDuration(m.duration));
     if (m.live) meta.push('<span class="warn">● Live — records until you stop</span>');
-    else if (m.kind === 'hls') meta.push(sizeHtml(audioOnly ? null : (variant?.estSize ?? m.size), true));
-    else meta.push(sizeHtml(m.size, false));
-    if (m.kind === 'hls' && m.variants?.length > 1) meta.push(`${m.variants.length} qualities`);
+    else if (ch) meta.push(sizeHtml(ch.size, !!ch.approx));
     if (m.drm) meta.push('<span class="warn">DRM protected</span>');
     $('.m-meta', card).innerHTML = meta.join('<span>·</span>');
-    $('.dl', card).disabled = !!m.drm;
+
+    const warn = $('.m-warn', card);
+    warn.hidden = !noStreams;
+    if (noStreams) warn.innerHTML = `<span>YouTube didn't return downloadable streams${m.reason ? ' — ' + escapeHtml(m.reason) : ''}.</span><button class="ghost sm yt-retry">Retry</button>`;
+    const off = !!m.drm || noStreams;
+    $('.dl', card).disabled = off; $('.go', card).disabled = off; $('.more', card).disabled = off;
+    $('.quick-audio', card).hidden = off || m.isAudio || m.live;
+    $('.thumb', card).disabled = off && !m.thumbnail;
 
     if (isNew) {
-      fillOptions(card, m);
+      if (!off) fillOptions(card, m);
       if (openCards.has(m.id)) toggleCard(card, true);
     }
     if (list.children[idx] !== card) list.insertBefore(card, list.children[idx] || null);
   });
 }
 
-function extFor(m, card) {
-  if (m.kind !== 'hls') return m.ext;
-  const { audioOnly } = selectedVariant(m, card);
-  return audioOnly ? 'm4a' : settings.hlsToMp4 ? 'mp4' : 'ts';
+function syncOptionVisibility(card, m) {
+  const ch = currentChoice(m, card);
+  const fmt = $('.af', card).value;
+  const audioOut = ch.mode === 'audio' || $('.also', card).checked;
+  $('.af-wrap', card).hidden = !audioOut;
+  $('.also-wrap', card).hidden = ch.mode === 'audio' || m.isAudio;
+  $('.ext', card).textContent = '.' + outExt(m, ch, fmt);
+  $('.go', card).textContent = ch.mode === 'audio' ? `Download audio${fmt !== 'original' ? ' · ' + FMT_NAME[fmt] : ''}` : 'Download';
 }
 
 function fillOptions(card, m) {
   const q = $('.q', card);
-  if (m.kind === 'hls' && (m.variants.length > 1 || m.audioOnly?.length)) {
-    q.innerHTML = '';
-    m.variants.forEach(v => q.add(new Option(`${v.label}${v.estSize ? ' — ' + formatBytes(v.estSize, { approx: true }) : ''}${v.audioUrl ? ' (+ audio track)' : ''}`, v.url)));
-    m.audioOnly?.forEach(a => q.add(new Option(`Audio only — ${a.label || 'track'}`, 'audio:' + a.url)));
-  } else $('.q-wrap', card).hidden = true;
-
-  const { variant } = selectedVariant(m, card);
-  $('.fname', card).value = applyTemplate(settings.nameTemplate, { title: m.title, site: m.site, quality: variant?.label === 'Default' ? '' : variant?.label, ext: extFor(m, card) });
-  $('.ext', card).textContent = '.' + extFor(m, card);
+  q.innerHTML = '';
+  const cs = choices(m);
+  cs.forEach(c => q.add(new Option(`${c.label}${c.size ? ' — ' + formatBytes(c.size, { approx: !!c.approx }) : ''}`, c.value)));
+  q.value = defaultChoice(m, settings.defaultMode === 'audio').value;
+  $('.q-wrap', card).hidden = cs.length < 2;
+  $('.af', card).value = settings.audioFormat;
+  $('.also', card).checked = !!settings.alsoAudio;
+  setName(card, m);
   $('.target', card).value = settings.target;
   $('.target', card).options[1].disabled = !dirHandle;
   if (!dirHandle && settings.target === 'disk') $('.target', card).value = 'downloads';
   $('.folder', card).value = folderFor(settings, m.site || '');
   syncFolderLabel(card);
+  syncOptionVisibility(card, m);
+}
+
+function setName(card, m) {
+  const ch = currentChoice(m, card);
+  const quality = ch.mode === 'audio' ? '' : (m.kind === 'file' ? '' : ch.label.split(' · ')[0].replace(/ \(.*\)$/, ''));
+  $('.fname', card).value = applyTemplate(settings.nameTemplate, { title: m.title, site: m.site, quality, ext: outExt(m, ch, $('.af', card).value) });
 }
 
 function syncFolderLabel(card) {
@@ -156,34 +214,45 @@ function toggleCard(card, force) {
 function wireMediaCard(card, m0) {
   const item = () => media.find(x => x.id === card.dataset.id) || m0;
   $('.more', card).onclick = () => toggleCard(card);
-  $('.q', card).onchange = () => {
-    const m = item();
-    $('.ext', card).textContent = '.' + extFor(m, card);
-    const { variant, audioOnly } = selectedVariant(m, card);
-    $('.fname', card).value = applyTemplate(settings.nameTemplate, { title: m.title, site: m.site, quality: audioOnly ? 'audio' : variant?.label, ext: extFor(m, card) });
-    renderMedia();
-  };
+  $('.q', card).onchange = () => { setName(card, item()); syncOptionVisibility(card, item()); renderMedia(); };
+  $('.af', card).onchange = () => { syncOptionVisibility(card, item()); };
+  $('.also', card).onchange = () => syncOptionVisibility(card, item());
   $('.target', card).onchange = () => syncFolderLabel(card);
   $('.copy', card).onclick = async () => { await navigator.clipboard.writeText(item().url); toast('Link copied'); };
   $('.hide', card).onclick = async () => { await send({ type: 'hideMedia', tabId, id: item().id }); };
-  const go = async (fromQuick) => {
+  card.addEventListener('click', e => { if (e.target.closest('.yt-retry')) { send({ type: 'yt-refresh', tabId }); toast('Asking YouTube again…'); } });
+
+  const pv = $('.preview', card);
+  $('.thumb', card).onclick = () => {
+    const open = pv.hidden;
+    pv.hidden = !open; card.classList.toggle('previewing', open);
+    open ? openPreview(pv, item()) : stopPreview(pv);
+  };
+
+  const go = async ({ quick = false, audio = false } = {}) => {
     const m = item();
     const opened = !$('.m-opts', card).hidden;
-    const { variant, audioOnly } = selectedVariant(m, card);
-    const opts = fromQuick && !opened ? {} : {
-      filename: $('.fname', card).value.trim(),
-      folder: sanitizeFolder($('.folder', card).value),
-      target: $('.target', card).value,
-      variantUrl: variant?.url, audioOnlyUrl: audioOnly?.url
-    };
+    let opts;
+    if (opened && !quick) {
+      const ch = currentChoice(m, card);
+      opts = {
+        mode: ch.mode, videoItag: ch.videoItag, audioItag: ch.audioItag, variantUrl: ch.variantUrl, audioOnlyUrl: ch.audioOnlyUrl,
+        audioFormat: $('.af', card).value, alsoAudio: ch.mode === 'video' && $('.also', card).checked,
+        filename: $('.fname', card).value.trim(), folder: sanitizeFolder($('.folder', card).value), target: $('.target', card).value
+      };
+    } else {
+      const ch = defaultChoice(m, audio || settings.defaultMode === 'audio');
+      opts = { mode: ch.mode, videoItag: ch.videoItag, audioItag: ch.audioItag, variantUrl: ch.variantUrl, audioOnlyUrl: ch.audioOnlyUrl };
+    }
     if (!(await ensureDiskAccess(opts.target || settings.target))) opts.target = 'downloads';
     const job = await send({ type: 'download', item: m, opts });
     if (job?.error) return toast(job.error);
-    toast('Download started');
-    if (opened) toggleCard(card, false);
+    toast(opts.mode === 'audio' ? 'Audio download started' : 'Download started');
+    if (opened && !quick) toggleCard(card, false);
   };
-  $('.dl', card).onclick = () => go(true);
-  $('.go', card).onclick = () => go(false);
+  $('.dl', card).onclick = () => go({ quick: true });
+  $('.quick-audio', card).onclick = () => go({ quick: true, audio: true });
+  $('.go', card).onclick = () => go();
 }
 
 async function ensureDiskAccess(target) {
@@ -195,7 +264,10 @@ async function ensureDiskAccess(target) {
 $('#btn-clear').onclick = () => send({ type: 'clearMedia', tabId });
 $('#btn-all').onclick = async () => {
   if (!(await ensureDiskAccess(settings.target))) { /* falls back to Downloads */ }
-  for (const m of visibleMedia().filter(m => !m.drm && !m.live)) await send({ type: 'download', item: m, opts: {} });
+  for (const m of visibleMedia().filter(m => !m.drm && !m.live && !(m.kind === 'yt' && !m.audio.length && !m.video.length))) {
+    const ch = defaultChoice(m, settings.defaultMode === 'audio');
+    await send({ type: 'download', item: m, opts: { mode: ch.mode, videoItag: ch.videoItag, audioItag: ch.audioItag, variantUrl: ch.variantUrl, audioOnlyUrl: ch.audioOnlyUrl } });
+  }
   toast('All downloads started'); show('jobs');
 };
 
@@ -277,14 +349,19 @@ function renderJobs() {
     let card = list.querySelector(`.job[data-id="${j.id}"]`);
     if (!card) { card = $('#tpl-job').content.firstElementChild.cloneNode(true); card.dataset.id = j.id; }
     card.className = 'card job ' + j.state;
-    $('.fav', card).src = j.favicon || '../icons/icon16.png';
-    $('.j-title', card).textContent = `${j.name}.${j.ext}`;
-    $('.j-title', card).title = j.savedPath || `${j.folder ? j.folder + '/' : ''}${j.name}.${j.ext}`;
+    const th = j.thumbnail || '';
+    const favEl = $('.fav', card);
+    const want = th || j.favicon || '../icons/icon16.png';
+    if (favEl.getAttribute('src') !== want) { favEl.src = want; favEl.onerror = () => { favEl.src = '../icons/icon16.png'; $('.j-thumb', card).classList.remove('has-img'); }; }
+    $('.j-thumb', card).classList.toggle('has-img', !!th);
+    $('.j-title', card).textContent = `${j.name}.${j.ext}` + (j.extraFiles ? `  +${j.extraFiles} file` : '');
+    $('.j-title', card).title = (j.savedPath || `${j.folder ? j.folder + '/' : ''}${j.name}.${j.ext}`) + (j.outputs?.length > 1 ? '\nSaved: ' + j.outputs.join(', ') : '');
 
     const { received, total, approx, speed } = jobProgress(j);
     const where = j.target === 'disk' ? (j.savedPath ? j.savedPath.split('/').slice(0, -1).join('/') : (dirHandle?.name || 'Disk folder')) : (j.saveAs ? 'Chosen location' : 'Downloads' + (j.folder ? '/' + j.folder : ''));
-    const phase = j.phase === 'audio' ? ' (audio track)' : j.phase === 'live' ? ' (recording live)' : '';
-    $('.j-sub', card).innerHTML = `<span class="st ${j.state}">${STATE_LABEL[j.state] || j.state}${j.state === 'downloading' ? phase : ''}</span> · ${j.quality ? j.quality + ' · ' : ''}${escapeHtml(where)}${j.error ? ' · ' + escapeHtml(j.error) : ''}${j.note ? ' · ' + escapeHtml(j.note) : ''}`;
+    const phase = j.phase === 'converting' ? ` — ${j.phaseLabel || 'Converting'} ${Math.round((j.convertPct || 0) * 100)}%`
+      : j.phase === 'saving' ? ' — saving' : j.phase === 'audio' ? ' (audio stream)' : j.phase === 'video' && j.kind === 'yt' ? ' (video stream)' : j.phase === 'live' ? ' (recording live)' : '';
+    $('.j-sub', card).innerHTML = `<span class="st ${j.state}">${STATE_LABEL[j.state] || j.state}${j.state === 'downloading' ? phase : ''}</span> · ${j.state === 'done' && j.outputs?.length > 1 ? escapeHtml(j.outputs.map(o => o.split(' ')[0].toUpperCase()).join(' + ')) + ' · ' : ''}${j.quality ? escapeHtml(j.quality) + ' · ' : ''}${escapeHtml(where)}${j.error ? ' · ' + escapeHtml(j.error) : ''}${j.note ? ' · ' + escapeHtml(j.note) : ''}`;
 
     const pct = total ? Math.min(100, (received / total) * 100) : 0;
     const bar = $('.bar', card);
@@ -299,7 +376,12 @@ function renderJobs() {
     if (j.segTotal && ACTIVE.has(j.state)) bytes += ` · ${j.segDone}/${j.segTotal} parts`;
     $('.j-bytes', card).innerHTML = bytes;
     let rate = '';
-    if (j.state === 'downloading' && speed > 0) {
+    if (j.state === 'downloading' && j.phase === 'converting') {
+      $('.bar i', card).style.width = Math.round((j.convertPct || 0) * 100) + '%';
+      bar.classList.remove('indet');
+    }
+    if (j.state === 'downloading' && ['converting', 'saving'].includes(j.phase)) rate = '';
+    else if (j.state === 'downloading' && speed > 0) {
       rate = formatBytes(speed) + '/s';
       if (total && !j.live) rate += ' · ' + eta((total - received) / speed);
     } else if (j.state === 'done' && j.finishedAt && j.startedAt) {
@@ -343,6 +425,10 @@ function renderSettings() {
   $('#s-conc').value = settings.concurrency; $('#conc-val').textContent = settings.concurrency;
   $('#s-min').value = settings.minSizeKB;
   $('#s-notify').checked = settings.notify;
+  $('#s-mode').value = settings.defaultMode;
+  $('#s-afmt').value = settings.audioFormat;
+  $('#s-also').checked = settings.alsoAudio;
+  $('#s-cover').checked = settings.embedCover;
   const rules = $('#site-rules'); rules.innerHTML = '';
   settings.siteFolders.forEach((r, i) => {
     const el = document.createElement('div'); el.className = 'rule';
@@ -367,6 +453,10 @@ $('#s-mp4').onchange = e => update({ hlsToMp4: e.target.checked });
 $('#s-conc').oninput = e => update({ concurrency: Number(e.target.value) });
 $('#s-min').onchange = e => update({ minSizeKB: Math.max(0, Number(e.target.value) || 0) });
 $('#s-notify').onchange = e => update({ notify: e.target.checked });
+$('#s-mode').onchange = e => update({ defaultMode: e.target.value });
+$('#s-afmt').onchange = e => update({ audioFormat: e.target.value });
+$('#s-also').onchange = e => update({ alsoAudio: e.target.checked });
+$('#s-cover').onchange = e => update({ embedCover: e.target.checked });
 $('#btn-add-rule').onclick = () => {
   const host = $('#rule-host').value.trim().replace(/^https?:\/\//, '').replace(/^www\./, '').split('/')[0];
   if (!host) return;
