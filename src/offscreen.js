@@ -91,6 +91,13 @@ function controller(jobId) {
   return c;
 }
 
+// Chrome renames a download to match its MIME type on macOS/Windows — so every format needs its true type
+const MIME = {
+  mp4: 'video/mp4', m4v: 'video/mp4', webm: 'video/webm', mkv: 'video/x-matroska', mov: 'video/quicktime', ts: 'video/mp2t',
+  m4a: 'audio/mp4', opus: 'audio/ogg', ogg: 'audio/ogg', oga: 'audio/ogg', weba: 'audio/webm', mka: 'audio/x-matroska',
+  mp3: 'audio/mpeg', flac: 'audio/flac', wav: 'audio/wav', aac: 'audio/aac'
+};
+
 /* ───────── output sinks: disk (File System Access) or memory (Blob → chrome.downloads) ───────── */
 
 async function openSink(job) {
@@ -114,7 +121,7 @@ async function openSink(job) {
   let chunks = [], mime = 'video/mp4';
   return {
     kind: 'memory',
-    async open(ext) { chunks = []; mime = ext === 'ts' ? 'video/mp2t' : ext === 'm4a' ? 'audio/mp4' : 'video/mp4'; },
+    async open(ext) { chunks = []; mime = MIME[ext] || 'application/octet-stream'; },
     write: b => { chunks.push(b); },
     async close() { const blob = new Blob(chunks, { type: mime }); chunks = []; return { blobUrl: URL.createObjectURL(blob), size: blob.size }; },
     async discard() { chunks = []; }

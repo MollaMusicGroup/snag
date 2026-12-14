@@ -1,7 +1,11 @@
-# Snag — Media Downloader (v1.2)
+# Snag — Media Downloader (v1.2.1)
 
 Install: unzip → chrome://extensions → Developer mode → "Load unpacked" → pick this folder
 (if you had v1.0 loaded, remove it first or click its reload ↻ button after replacing the folder).
+
+## Fixed in 1.2.1
+- Audio downloads were saved as .mp4 on macOS/Windows (wrong file type sent to Chrome) — now .opus / .mp3 / .flac / .wav / .m4a.
+- Files could get UUID names (e.g. when another extension renames downloads) — Snag now enforces its own file names.
 
 ## New in 1.2
 - YouTube engine rebuilt to match yt-dlp 2026.12.12:

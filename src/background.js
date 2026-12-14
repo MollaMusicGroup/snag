@@ -312,6 +312,22 @@ async function addYtItem(tabId, d) {
   });
 }
 
+/* ───────────────────────── file naming ───────────────────────── */
+
+// Chrome can ignore `filename` (blob: URLs from the offscreen page, or another extension renaming downloads)
+// and fall back to a UUID. So we also answer onDeterminingFilename with the name we want.
+const pendingNames = new Map(); // url -> relative path
+async function snagDownload(opts) {
+  pendingNames.set(opts.url, opts.filename);
+  setTimeout(() => pendingNames.delete(opts.url), 5 * 60 * 1000);
+  return chrome.downloads.download(opts);
+}
+chrome.downloads.onDeterminingFilename.addListener((item, suggest) => {
+  const name = item.byExtensionId === chrome.runtime.id && (pendingNames.get(item.url) || pendingNames.get(item.finalUrl));
+  if (name) { pendingNames.delete(item.url); suggest({ filename: name, conflictAction: 'uniquify' }); }
+  else suggest();
+});
+
 /* ───────────────────────── jobs ───────────────────────── */
 
 let jobsCache = null, writeTimer = null;
@@ -463,7 +479,7 @@ async function startBrowserDownload(job) {
   {
     await addRefererRules(job.id, [hostOf(job.url) && new URL(job.url).hostname], job.pageUrl);
     try {
-      const downloadId = await chrome.downloads.download({
+      const downloadId = await snagDownload({
         url: job.url, filename: buildPath(job.target === 'disk' ? '' : job.folder, job.name, job.ext), saveAs: job.saveAs, conflictAction: 'uniquify'
       });
       await updateJob(job.id, { downloadId, state: 'downloading', startedAt: Date.now() }, true);
@@ -476,7 +492,7 @@ async function startBrowserDownload(job) {
 
 // Final hand-off of an in-memory HLS result to chrome.downloads
 async function saveBlob(job, blobUrl, ext, suffix = '') {
-  const downloadId = await chrome.downloads.download({
+  const downloadId = await snagDownload({
     url: blobUrl, filename: buildPath(job.target === 'downloads' ? job.folder : '', job.name + suffix, ext), saveAs: job.saveAs, conflictAction: 'uniquify'
   });
   return downloadId;
@@ -493,7 +509,8 @@ chrome.downloads.onChanged.addListener(async delta => {
   if (!job) return;
   if (delta.state?.current === 'complete') {
     const [d] = await chrome.downloads.search({ id: delta.id });
-    await finishJob(job, { state: 'done', received: d?.fileSize || d?.bytesReceived || job.received, total: d?.fileSize || job.total, totalApprox: false, savedPath: d?.filename });
+    const realExt = (d?.filename?.match(/\.([a-z0-9]{2,5})$/i) || [])[1]?.toLowerCase();
+    await finishJob(job, { state: 'done', received: d?.fileSize || d?.bytesReceived || job.received, total: d?.fileSize || job.total, totalApprox: false, savedPath: d?.filename, ...(realExt ? { ext: realExt } : {}) });
   } else if (delta.state?.current === 'interrupted') {
     const [d] = await chrome.downloads.search({ id: delta.id });
     const cancelled = d?.error === 'USER_CANCELED';
