@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Snag</title>
+<link rel="stylesheet" href="panel.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><img src="../icons/icon32.png" alt=""><span>Snag</span></div>
+  <nav class="tabs" role="tablist">
+    <button class="tab active" data-view="media" role="tab">This page <b id="cnt-media" class="pill" hidden></b></button>
+    <button class="tab" data-view="jobs" role="tab">Downloads <b id="cnt-jobs" class="pill" hidden></b></button>
+    <button class="tab" data-view="settings" role="tab" title="Settings" aria-label="Settings">
+      <svg viewBox="0 0 24 24" width="16" height="16"><path fill="currentColor" d="M19.4 13a7.7 7.7 0 0 0 0-2l2-1.6-2-3.4-2.4 1a7.5 7.5 0 0 0-1.7-1L15 3.5h-4l-.4 2.5a7.5 7.5 0 0 0-1.7 1l-2.4-1-2 3.4L6.6 11a7.7 7.7 0 0 0 0 2l-2 1.6 2 3.4 2.4-1c.5.4 1.1.8 1.7 1l.4 2.5h4l.4-2.5c.6-.2 1.2-.6 1.7-1l2.4 1 2-3.4zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z" transform="translate(-1 0)"/></svg>
+    </button>
+  </nav>
+  <button id="btn-side" class="icon-btn" title="Open in side panel" aria-label="Open in side panel">
+    <svg viewBox="0 0 24 24" width="16" height="16"><path fill="none" stroke="currentColor" stroke-width="2" d="M4 5h16v14H4zM15 5v14"/></svg>
+  </button>
+</header>
+
+<main>
+  <!-- ───── detected media ───── -->
+  <section id="view-media" class="view active">
+    <div class="toolbar">
+      <div class="page-info"><img id="page-fav" alt=""><span id="page-title">—</span></div>
+      <div class="toolbar-actions">
+        <button id="btn-all" class="ghost sm" hidden>Download all</button>
+        <button id="btn-clear" class="ghost sm" title="Clear list">Clear</button>
+      </div>
+    </div>
+    <div id="media-list" class="list"></div>
+    <div id="media-empty" class="empty">
+      <div class="empty-ico">▶</div>
+      <p><b>No media detected yet</b></p>
+      <p class="muted">Play the video on this page — Snag picks it up as soon as it starts streaming.</p>
+    </div>
+  </section>
+
+  <!-- ───── downloads / history ───── -->
+  <section id="view-jobs" class="view">
+    <div class="toolbar">
+      <div class="seg" id="job-filter">
+        <button class="on" data-f="all">All</button><button data-f="active">Active</button><button data-f="done">Done</button><button data-f="failed">Failed</button>
+      </div>
+      <button id="btn-clear-hist" class="ghost sm">Clear finished</button>
+    </div>
+    <div id="job-list" class="list"></div>
+    <div id="jobs-empty" class="empty"><p class="muted">Nothing here yet.</p></div>
+  </section>
+
+  <!-- ───── settings ───── -->
+  <section id="view-settings" class="view">
+    <div class="card form">
+      <h3>File names</h3>
+      <label>Name template
+        <input id="s-template" type="text" spellcheck="false">
+      </label>
+      <div class="chips" id="tpl-chips">
+        <button data-t="{title}">title</button><button data-t="{site}">site</button><button data-t="{quality}">quality</button>
+        <button data-t="{date}">date</button><button data-t="{time}">time</button><button data-t="{type}">type</button>
+      </div>
+      <p class="muted small">Preview: <code id="tpl-preview"></code></p>
+    </div>
+
+    <div class="card form">
+      <h3>Where to save</h3>
+      <div class="radio-list" id="s-target">
+        <label><input type="radio" name="target" value="downloads"> <span><b>Downloads folder</b><br><span class="muted small">Optionally inside a sub-folder</span></span></label>
+        <label><input type="radio" name="target" value="disk"> <span><b>Any folder on disk</b><br><span class="muted small" id="disk-name">No folder chosen</span></span></label>
+        <label><input type="radio" name="target" value="ask"> <span><b>Ask every time</b><br><span class="muted small">Opens the system Save dialog</span></span></label>
+      </div>
+      <div class="row">
+        <button id="btn-pick" class="secondary sm">Choose folder…</button>
+        <button id="btn-unpick" class="ghost sm" hidden>Forget folder</button>
+      </div>
+      <label>Default sub-folder
+        <input id="s-folder" type="text" placeholder="e.g. Videos/Snag" spellcheck="false">
+      </label>
+      <h4>Per-site folders</h4>
+      <div id="site-rules"></div>
+      <div class="row">
+        <input id="rule-host" type="text" placeholder="vimeo.com" spellcheck="false">
+        <input id="rule-folder" type="text" placeholder="Snag/Vimeo" spellcheck="false">
+        <button id="btn-add-rule" class="secondary sm">Add</button>
+      </div>
+    </div>
+
+    <div class="card form">
+      <h3>Streams</h3>
+      <label class="switch"><input id="s-mp4" type="checkbox"><span></span> Convert HLS streams to MP4</label>
+      <label>Parallel segment downloads: <b id="conc-val"></b>
+        <input id="s-conc" type="range" min="1" max="16" step="1">
+      </label>
+      <label>Hide files smaller than (KB)
+        <input id="s-min" type="number" min="0" step="50">
+      </label>
+      <label class="switch"><input id="s-notify" type="checkbox"><span></span> Notify when a download finishes</label>
+    </div>
+    <p class="muted small center">Snag 1.0 · every feature unlocked · no account, no tracking</p>
+  </section>
+</main>
+
+<template id="tpl-media">
+  <article class="card media">
+    <div class="m-main">
+      <div class="badge"></div>
+      <div class="m-text">
+        <div class="m-title"></div>
+        <div class="m-meta"></div>
+      </div>
+      <div class="m-actions">
+        <button class="primary dl">Download</button>
+        <button class="icon-btn more" aria-label="Options" title="Name, folder, quality">
+          <svg viewBox="0 0 24 24" width="16" height="16"><path fill="none" stroke="currentColor" stroke-width="2" d="m6 9 6 6 6-6"/></svg>
+        </button>
+      </div>
+    </div>
+    <div class="m-opts" hidden>
+      <label class="q-wrap">Quality <select class="q"></select></label>
+      <label>File name
+        <div class="name-row"><input class="fname" type="text" spellcheck="false"><span class="ext"></span></div>
+      </label>
+      <label>Save to
+        <select class="target">
+          <option value="downloads">Downloads folder</option>
+          <option value="disk">Chosen disk folder</option>
+          <option value="ask">Ask where to save…</option>
+        </select>
+      </label>
+      <label class="folder-wrap">Sub-folder
+        <input class="folder" type="text" list="recent-folders" placeholder="(none)" spellcheck="false">
+      </label>
+      <div class="row end">
+        <button class="ghost sm copy">Copy link</button>
+        <button class="ghost sm hide">Hide</button>
+        <button class="primary sm go">Download</button>
+      </div>
+    </div>
+  </article>
+</template>
+
+<template id="tpl-job">
+  <article class="card job">
+    <div class="j-head">
+      <img class="fav" alt="">
+      <div class="j-text">
+        <div class="j-title"></div>
+        <div class="j-sub"></div>
+      </div>
+      <div class="j-actions"></div>
+    </div>
+    <div class="bar"><i></i></div>
+    <div class="j-stats"><span class="j-bytes"></span><span class="j-rate"></span></div>
+  </article>
+</template>
+
+<datalist id="recent-folders"></datalist>
+<div id="toast" class="toast" hidden></div>
+<script type="module" src="panel.js"></script>
+</body>
+</html>

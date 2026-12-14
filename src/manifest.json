@@ -1,0 +1,33 @@
+{
+  "manifest_version": 3,
+  "name": "Snag — Media Downloader",
+  "short_name": "Snag",
+  "version": "1.0.0",
+  "description": "Detects video & audio on any page and downloads it — HLS to MP4, live recording, custom folders & names, real progress. No limits.",
+  "permissions": [
+    "tabs",
+    "downloads",
+    "storage",
+    "unlimitedStorage",
+    "webRequest",
+    "webNavigation",
+    "offscreen",
+    "sidePanel",
+    "notifications",
+    "contextMenus",
+    "declarativeNetRequestWithHostAccess"
+  ],
+  "host_permissions": ["<all_urls>"],
+  "background": { "service_worker": "background.js", "type": "module" },
+  "action": {
+    "default_title": "Snag",
+    "default_popup": "ui/panel.html",
+    "default_icon": { "16": "icons/icon16.png", "32": "icons/icon32.png", "48": "icons/icon48.png", "128": "icons/icon128.png" }
+  },
+  "side_panel": { "default_path": "ui/panel.html?mode=side" },
+  "icons": { "16": "icons/icon16.png", "32": "icons/icon32.png", "48": "icons/icon48.png", "128": "icons/icon128.png" },
+  "commands": {
+    "_execute_action": { "suggested_key": { "default": "Alt+Shift+S" } }
+  },
+  "content_security_policy": { "extension_pages": "script-src 'self'; object-src 'self'" }
+}
