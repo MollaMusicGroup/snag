@@ -154,7 +154,7 @@ function renderMedia() {
   $('#btn-shown').textContent = showDownloaded ? 'Hide downloaded' : `Show downloaded (${nHidden})`;
   $('#btn-all').hidden = items.filter(m => !m.hidden).length < 2;
   const nNew = items.filter(m => !m.hidden).length;
-  const pill = $('#cnt-media'); pill.textContent = nNew; pill.hidden = !nNew;
+  const pill = $('#cnt-media'); pill.textContent = nNew; pill.dataset.n = nNew; pill.hidden = !nNew;
 
   const keep = new Set(items.map(i => i.id));
   $$('.item', list).forEach(c => { if (!keep.has(c.dataset.id)) { stopPreview($('.preview', c)); c.remove(); } });
@@ -388,7 +388,7 @@ const IC = {
 function renderJobs() {
   const list = $('#job-list');
   const activeN = jobs.filter(j => ACTIVE.has(j.state)).length;
-  const pill = $('#cnt-jobs'); pill.textContent = activeN; pill.hidden = !activeN;
+  const pill = $('#cnt-jobs'); pill.textContent = activeN; pill.dataset.n = activeN; pill.hidden = !activeN;
   const filtered = jobs.filter(j => jobFilter === 'all' || (jobFilter === 'active' && ACTIVE.has(j.state)) ||
     (jobFilter === 'done' && j.state === 'done') || (jobFilter === 'failed' && ['error', 'cancelled'].includes(j.state)));
   $('#jobs-empty').hidden = filtered.length > 0;

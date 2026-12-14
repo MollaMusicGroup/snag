@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Snag \u2014 Media Downloader",
   "short_name": "Snag",
-  "version": "1.5.1",
+  "version": "1.5.2",
   "description": "Detects video & audio on any page (incl. YouTube) and downloads it \u2014 previews, HLS to MP4, WAV/FLAC/MP3 conversion, custom folders & names, real progress.",
   "permissions": [
     "tabs",
