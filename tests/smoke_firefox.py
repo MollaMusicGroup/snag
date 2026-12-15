@@ -45,14 +45,15 @@ site = f'http://127.0.0.1:{serve(ROOT / "fixtures")}'
 downloads = tempfile.mkdtemp(prefix='snag-dl-')
 opts = Options()
 opts.add_argument('-headless')
-opts.add_argument('-remote-allow-system-access')   # needed to open moz-extension:// pages from the chrome context
 opts.set_preference('extensions.webextensions.uuids', json.dumps({GECKO_ID: EXT_UUID}))  # fixed moz-extension:// host
 opts.set_preference('media.autoplay.default', 0)
 opts.set_preference('browser.download.folderList', 2)
 opts.set_preference('browser.download.dir', downloads)
 opts.set_preference('browser.download.useDownloadDir', True)
 opts.set_preference('browser.download.always_ask_before_handling_new_types', False)
-driver = webdriver.Firefox(options=opts)
+from selenium.webdriver.firefox.service import Service
+# geckodriver's flag lets the test open moz-extension:// pages from the browser's own context
+driver = webdriver.Firefox(options=opts, service=Service(service_args=['--allow-system-access']))
 print(f'Snag Firefox smoke test · {PKG.name} · Firefox {driver.capabilities.get("browserVersion")}')
 try:
     driver.install_addon(str(PKG), temporary=True)

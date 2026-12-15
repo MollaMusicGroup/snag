@@ -1,7 +1,8 @@
 name: Release
 
-# Push a tag like v1.9.1 (matching src/manifest.json) to build, test, and publish every browser package.
-# This workflow never pushes commits, so the history stays yours alone.
+# Push a tag like v1.9.1 (matching src/manifest.json) to build every browser package and publish the GitHub release.
+# This is the only workflow in the repository. It never pushes commits. Run the tests locally before tagging
+# (docs/TESTING.md).
 on:
   push:
     tags: ['v*']
@@ -19,23 +20,14 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  test:
-    uses: ./.github/workflows/ci.yml
-
   release:
-    name: Build, sign and publish
-    needs: test
+    name: Build and publish the release
     runs-on: ubuntu-latest
     env:
       TAG: ${{ inputs.tag || github.ref_name }}
-      # Optional store credentials (Settings → Secrets and variables → Actions). Missing ones skip that store.
+      # Optional: Mozilla signs the Firefox package so it can be installed (Settings → Secrets and variables → Actions).
       AMO_JWT_ISSUER: ${{ secrets.AMO_JWT_ISSUER }}
       AMO_JWT_SECRET: ${{ secrets.AMO_JWT_SECRET }}
-      CWS_EXTENSION_ID: ${{ secrets.CWS_EXTENSION_ID }}
-      CWS_PUBLISHER_ID: ${{ secrets.CWS_PUBLISHER_ID }}
-      CWS_CLIENT_ID: ${{ secrets.CWS_CLIENT_ID }}
-      CWS_CLIENT_SECRET: ${{ secrets.CWS_CLIENT_SECRET }}
-      CWS_REFRESH_TOKEN: ${{ secrets.CWS_REFRESH_TOKEN }}
       FIREFOX_CHANNEL: ${{ vars.FIREFOX_CHANNEL || 'unlisted' }}   # unlisted = signed .xpi on GitHub (users update by hand when Snag tells them)
     steps:
       - uses: actions/checkout@v4
@@ -51,10 +43,10 @@ jobs:
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           node scripts/release-notes.mjs "$VERSION" > release-notes.md
 
-      - name: Build every target (repo baked in for update checks)
+      - name: Build the GitHub packages (repo baked in for update checks)
         env:
           SNAG_REPO: ${{ github.repository }}
-        run: node scripts/build.mjs
+        run: node scripts/build.mjs chrome edge firefox
 
       - name: Source archive (GPL requires the complete source with every release)
         run: git archive --format=zip --prefix=snag-${{ steps.v.outputs.version }}/ -o dist/snag-source-${{ steps.v.outputs.version }}.zip HEAD
@@ -78,29 +70,17 @@ jobs:
           GH_TOKEN: ${{ secrets.RELEASE_TOKEN || github.token }}   # a personal token makes you the release author
         run: |
           shopt -s nullglob
-          FILES=(dist/snag-chrome-${{ steps.v.outputs.version }}.zip dist/snag-chrome-webstore-*.zip dist/snag-edge-${{ steps.v.outputs.version }}.zip dist/snag-opera-*.zip dist/snag-firefox-*.zip dist/snag-firefox-*.xpi dist/snag-source-${{ steps.v.outputs.version }}.zip dist/latest.json)
+          FILES=(dist/snag-chrome-${{ steps.v.outputs.version }}.zip dist/snag-edge-${{ steps.v.outputs.version }}.zip dist/snag-firefox-*.zip dist/snag-firefox-*.xpi dist/snag-source-${{ steps.v.outputs.version }}.zip dist/latest.json)
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "${FILES[@]}" --clobber
           else
             gh release create "$TAG" "${FILES[@]}" --title "Snag ${{ steps.v.outputs.version }}" --notes-file release-notes.md --verify-tag
           fi
 
-      - name: Publish to the Chrome Web Store
-        if: env.CWS_EXTENSION_ID != '' && env.CWS_REFRESH_TOKEN != ''
-        env:
-          EXTENSION_ID: ${{ env.CWS_EXTENSION_ID }}
-          PUBLISHER_ID: ${{ env.CWS_PUBLISHER_ID }}
-          CLIENT_ID: ${{ env.CWS_CLIENT_ID }}
-          CLIENT_SECRET: ${{ env.CWS_CLIENT_SECRET }}
-          REFRESH_TOKEN: ${{ env.CWS_REFRESH_TOKEN }}
-        run: npx -y chrome-webstore-upload-cli@4 --source dist/snag-chrome-webstore-${{ steps.v.outputs.version }}.zip
-
       - name: Summary
         run: |
           {
             echo "## Snag ${{ steps.v.outputs.version }}"
             echo "- GitHub release: https://github.com/${{ github.repository }}/releases/tag/$TAG"
-            [ -n "$CWS_REFRESH_TOKEN" ] && echo "- Chrome Web Store: uploaded and submitted for review" || echo "- Chrome Web Store: skipped (no CWS_* secrets)"
             [ -n "$AMO_JWT_ISSUER" ] && echo "- Firefox: signed on the **$FIREFOX_CHANNEL** channel" || echo "- Firefox: skipped signing (no AMO_JWT_* secrets); unsigned zip attached"
-            echo "- Opera / Opera GX: upload \`snag-opera-${{ steps.v.outputs.version }}.zip\` at https://addons.opera.com/developer/ (Opera has no upload API)"
           } >> "$GITHUB_STEP_SUMMARY"

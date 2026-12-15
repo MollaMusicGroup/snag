@@ -1,12 +1,14 @@
 # Testing
 
-## Automated (CI)
+## Automated tests (run locally; GitHub Actions only builds releases)
 
-| Job | What | Where |
-|---|---|---|
-| build | `scripts/check.mjs` (syntax), `scripts/build.mjs` (all targets), `web-ext lint` on Firefox (errors fail) | ci.yml |
-| smoke-chromium × chrome, chrome-webstore, edge, opera | `tests/smoke_chromium.py dist/<target>` | ci.yml, runner's Google Chrome |
-| smoke-firefox | `tests/smoke_firefox.py dist/snag-firefox-<v>.zip` | ci.yml, runner's Firefox + geckodriver; `continue-on-error` until its first green run |
+| Test | Command |
+|---|---|
+| Syntax | `node scripts/check.mjs` |
+| Build every target | `node scripts/build.mjs` |
+| Firefox package lint (0 errors required) | `npx -y web-ext@10 lint --source-dir dist/firefox` |
+| Chromium smoke test, per target | `python3 tests/smoke_chromium.py dist/<chrome\|chrome-webstore\|edge\|opera>` |
+| Firefox smoke test | `python3 tests/smoke_firefox.py dist/snag-firefox-<v>.zip` (needs Firefox 140+ and geckodriver 0.36+) |
 
 Smoke checks: extension loads; Current tab lists a plain file and an HLS stream; All tabs groups by tab and includes an audio page; a file download and an HLS download finish; Updates section and YouTube availability match `build-info.js`; sandbox only shipped with the solver; no panel errors.
 
@@ -22,7 +24,7 @@ python3 tests/smoke_chromium.py src                # dev build straight from src
 python3 tests/smoke_firefox.py dist/snag-firefox-1.9.0.zip
 ```
 
-Chromium runs with `--headless=new` and `--load-extension`. Branded Google Chrome 137+ ignores `--load-extension`; use Chrome for Testing (`npx @puppeteer/browsers install chrome@stable`, then `CHROME=<path>`) or Chromium. CI does the same.
+Chromium runs with `--headless=new` and `--load-extension`. Branded Google Chrome 137+ ignores `--load-extension`; use Chrome for Testing (`npx @puppeteer/browsers install chrome@stable`, then `CHROME=<path>`) or Chromium.
 
 ## Manual checks before a release
 

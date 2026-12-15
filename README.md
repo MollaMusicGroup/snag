@@ -10,8 +10,6 @@ Built by Molla Music Group. Website: [snag.mollamusic.co](https://snag.mollamusi
 |---|---|
 | Chrome, Brave, Vivaldi, Opera (full version) | Download `snag-chrome-<version>.zip` from [Releases](../../releases), unzip, open `chrome://extensions`, turn on Developer mode, **Load unpacked**, pick the folder. Snag updates itself from then on (Settings → About → Updates). |
 | Microsoft Edge | Same steps with `snag-edge-<version>.zip`. |
-| Chrome Web Store | Store version without YouTube (store policy). |
-| Opera, Opera GX | addons.opera.com |
 | Firefox 140+ | Install `snag-firefox-<version>.xpi` from Releases (or from addons.mozilla.org when listed). |
 
 Step-by-step guide with animations for every browser: [English](docs/INSTALLATION.md) · [العربية](docs/INSTALLATION.ar.md). What works where: [docs/BROWSERS.md](docs/BROWSERS.md).

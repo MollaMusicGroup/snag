@@ -4,12 +4,12 @@
 
 | Browser | Package | Install / update | YouTube | 4K HLS/DASH | Side panel | "A folder you choose" | Status |
 |---|---|---|---|---|---|---|---|
-| Chrome | `snag-chrome` | Load unpacked; Snag's GitHub updater | ✓ full (all clients + solver) | ✓ | ✓ sidePanel | ✓ | tested (CI smoke) |
-| Chrome (store) | `snag-chrome-webstore` | Chrome Web Store, auto-updates | ✗ (blocked) | ✓ | ✓ | ✓ | tested (CI smoke) |
-| Microsoft Edge | `snag-edge` | Load unpacked; Snag's GitHub updater (not on Edge Add-ons) | ✓ full | ✓ | ✓ sidePanel | ✓ | tested (CI smoke, Chromium engine) |
+| Chrome | `snag-chrome` | Load unpacked; Snag's GitHub updater | ✓ full (all clients + solver) | ✓ | ✓ sidePanel | ✓ | smoke-tested |
+| Chrome (store) | `snag-chrome-webstore` | Chrome Web Store, auto-updates | ✗ (blocked) | ✓ | ✓ | ✓ | smoke-tested |
+| Microsoft Edge | `snag-edge` | Load unpacked; Snag's GitHub updater (not on Edge Add-ons) | ✓ full | ✓ | ✓ sidePanel | ✓ | smoke-tested (Chromium engine) |
 | Brave, Vivaldi, Arc | `snag-chrome` | Load unpacked; Snag's GitHub updater | ✓ full | ✓ | ✓ (Brave) | ✓ | same engine, not separately tested |
 | Opera, Opera GX | `snag-opera` | addons.opera.com (manual upload) | ✓ without solver | ✓ | Opera sidebar (`sidebar_action`) | ✓ | Chromium smoke test; not run in Opera itself |
-| Firefox 140+ | `snag-firefox` | signed .xpi from GitHub; updates by hand when Snag's notice says so | ✓ without solver | ✓ | sidebar (`sidebarAction`) | ✗ (no File System Access) | lint-clean; smoke test runs in CI, not yet confirmed |
+| Firefox 140+ | `snag-firefox` | signed .xpi from GitHub; updates by hand when Snag's notice says so | ✓ without solver | ✓ | sidebar (`sidebarAction`) | ✗ (no File System Access) | lint-clean; Firefox smoke test not yet run |
 
 "Without solver": clients whose stream URLs need the `n`/`sig` JavaScript challenge are skipped; `visionos` (no JS) and the HLS fallback (≤1080p) still work. Formats only available behind the challenge are missing.
 

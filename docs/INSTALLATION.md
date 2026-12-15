@@ -12,7 +12,7 @@ Snag isn't in every browser's store yet, so these are the steps to install it by
 | Opera GX | `snag-chrome-<version>.zip` | [Opera GX](#opera-gx) |
 | Firefox 140+ | `snag-firefox-<version>.xpi` | [Firefox](#firefox) |
 
-`snag-chrome` and `snag-edge` are the full versions, with YouTube and Snag's own updater. The `snag-opera` and `snag-chrome-webstore` files are store builds; you don't need them for a manual install.
+`snag-chrome` and `snag-edge` are the full versions, with YouTube and Snag's own updater.
 
 ## Before you start (Chromium browsers)
 
