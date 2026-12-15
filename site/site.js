@@ -13,8 +13,9 @@
   const demo = document.getElementById('demo');
   if (demo && matchMedia('(prefers-reduced-motion: reduce)').matches) { demo.removeAttribute('autoplay'); demo.pause(); demo.controls = true; }
 
+  const ar = document.documentElement.lang === 'ar';
   const get = document.getElementById('get');
-  if (get) get.textContent = `Download for ${label}`;
+  if (get) get.textContent = ar ? `تنزيل لـ ${label}` : `Download for ${label}`;
 
   // install pages: tabs
   const tabs = [...document.querySelectorAll('.b-tabs [data-browser]')];
@@ -52,7 +53,7 @@
         ? names.find(n => /^snag-firefox-.*\.xpi$/.test(n)) || names.find(n => /^snag-firefox-.*\.zip$/.test(n))
         : names.find(n => new RegExp(`^snag-${kind}-\\d.*\\.zip$`).test(n));
       document.querySelectorAll('[data-asset]').forEach(a => {
-        const name = find(a.dataset.asset);
+        const name = find(a.dataset.asset === 'auto' ? asset : a.dataset.asset);
         if (!name) return;
         a.href = files[name];
         if (a.closest('table')) a.textContent = name;
@@ -61,7 +62,7 @@
       if (get && main) get.href = files[main];
       const v = String(rel.tag_name || '').replace(/^v/, '');
       const line = document.getElementById('version-line');
-      if (v && line) line.textContent = `Version ${v}. Free software under the GPL-3.0.`;
+      if (v && line) line.textContent = ar ? `الإصدار ${v}. برنامج حر بترخيص GPL-3.0.` : `Version ${v}. Free software under the GPL-3.0.`;
     })
     .catch(() => {});
 })();

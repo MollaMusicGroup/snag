@@ -5,7 +5,12 @@ Static site in `site/`, served by a Cloudflare Worker. No framework, no third-pa
 | Path | What |
 |---|---|
 | `index.html`, `style.css`, `site.js` | home page; `site.js` also runs the install pages' browser switcher |
-| `install/index.html`, `ar/install/index.html` | **generated** from `docs/INSTALLATION.md` / `INSTALLATION.ar.md` by `node scripts/build-site.mjs` (also part of `npm run build`). Edit the guides, regenerate, commit both. |
+| `index.html`, `ar/index.html`, `404.html` | hand-written; the header (nav + language flag) and footer between the marker comments are filled in by `build-site.mjs` |
+| `install/`, `ar/install/` | **generated** from `docs/INSTALLATION.md` / `INSTALLATION.ar.md` |
+| `changelog/`, `ar/changelog/` | **generated** from `CHANGELOG.md` / `docs/CHANGELOG.ar.md` |
+| `img/flags/` | language switch: UK flag → English, Egypt flag → Arabic |
+
+Run `node scripts/build-site.mjs` (also part of `npm run build`) after editing any of those Markdown files and commit the output.
 | `install/img/` | copies of `docs/install/*.gif`, made by the same script |
 | `img/demo.mp4`, `demo.webm`, `demo-poster.png` | the home page recording of Snag in use (`scripts/site-media/record_demo.py`) |
 | `img/panel-*.png` | real panel screenshots on demo pages (`scripts/site-media/cap_site.py`) |

@@ -2,19 +2,12 @@
 
 ## Every release
 
-1. Bump `version` in `src/manifest.json` and `package.json` (same value, `MAJOR.MINOR.PATCH`).
-2. Add `## <version> — <YYYY-MM-DD>` at the top of `CHANGELOG.md`. That section becomes the release notes.
-3. Commit, then tag and push:
-   ```sh
-   git commit -am "Snag 1.9.1"
-   git tag v1.9.1
-   git push origin main v1.9.1
-   ```
-4. `release.yml`, the repository's only workflow, verifies the tag equals the manifest version → builds `chrome`, `edge` and `firefox` with the repo baked in (`SNAG_REPO`) → signs Firefox (if secrets) → writes `latest.json` → attaches everything plus the source zip to the GitHub release.
+1. Run the checks locally (docs/TESTING.md).
+2. Bump `version` in `src/manifest.json` and `package.json` (same value, `MAJOR.MINOR.PATCH`).
+3. Add `## <version> — <YYYY-MM-DD>` at the top of `CHANGELOG.md` (it becomes the release notes) and the Arabic translation at the top of `docs/CHANGELOG.ar.md`. Run `node scripts/build-site.mjs` so the website's What's new pages match.
+4. Commit and push to `main`. That's all: `release.yml` sees a version without a release, builds `chrome`, `edge` and `firefox` with the repo baked in, signs Firefox (if secrets), writes `latest.json`, and publishes release `v<version>` (tagging that commit through the API).
 
-Run the checks locally before tagging: `node scripts/check.mjs`, `node scripts/build.mjs`, the smoke tests (docs/TESTING.md) and `npx -y web-ext@10 lint --source-dir dist/firefox`.
-
-Re-run a failed release for an existing tag: Actions → Release → Run workflow → tag `v1.9.1` (assets are replaced with `--clobber`).
+Pushes that don't change the version do nothing (the summary says the release already exists). To rebuild an existing release's files: Actions → Release → Run workflow → `v1.9.0`. Pushing a `v<version>` tag also works.
 
 ## Release assets
 

@@ -1,22 +1,26 @@
 name: Release
 
-# Push a tag like v1.9.1 (matching src/manifest.json) to build every browser package and publish the GitHub release.
-# This is the only workflow in the repository. It never pushes commits. Run the tests locally before tagging
-# (docs/TESTING.md).
+# Builds the browser packages and publishes a GitHub release. The only workflow in this repository; it never pushes commits.
+#   - Push to main: if src/manifest.json has a version with no release yet, release it (tag v<version> on that commit).
+#     Bump the version + add a CHANGELOG.md section, push, and the release appears by itself.
+#   - Push a tag v<version>: release that tag (must match the manifest).
+#   - Run it by hand (Actions → Release → Run workflow) to rebuild an existing tag's assets.
+# Run the tests locally before bumping the version (docs/TESTING.md).
 on:
   push:
+    branches: [main]
     tags: ['v*']
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing tag to (re)release, e.g. v1.9.1
+        description: Existing tag to rebuild, e.g. v1.9.0
         required: true
 
 permissions:
   contents: write
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: release
   cancel-in-progress: false
 
 jobs:
@@ -24,35 +28,55 @@ jobs:
     name: Build and publish the release
     runs-on: ubuntu-latest
     env:
-      TAG: ${{ inputs.tag || github.ref_name }}
+      GH_TOKEN: ${{ secrets.RELEASE_TOKEN || github.token }}   # a personal token makes you the release author
       # Optional: Mozilla signs the Firefox package so it can be installed (Settings → Secrets and variables → Actions).
       AMO_JWT_ISSUER: ${{ secrets.AMO_JWT_ISSUER }}
       AMO_JWT_SECRET: ${{ secrets.AMO_JWT_SECRET }}
       FIREFOX_CHANNEL: ${{ vars.FIREFOX_CHANNEL || 'unlisted' }}   # unlisted = signed .xpi on GitHub (users update by hand when Snag tells them)
     steps:
       - uses: actions/checkout@v4
-        with: { ref: '${{ inputs.tag || github.ref }}' }
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
 
-      - name: Check the tag matches the manifest version
+      - name: Decide what to release
         id: v
         run: |
           VERSION=$(node -p "require('./src/manifest.json').version")
-          [ "${TAG#v}" = "$VERSION" ] || { echo "::error::Tag $TAG does not match src/manifest.json version $VERSION"; exit 1; }
+          TAG="v$VERSION"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          case "$GITHUB_REF" in
+            refs/tags/*)
+              [ "$GITHUB_REF_NAME" = "$TAG" ] || { echo "::error::Tag $GITHUB_REF_NAME does not match src/manifest.json version $VERSION"; exit 1; }
+              echo "go=true" >> "$GITHUB_OUTPUT" ;;
+            *)
+              if [ -n "${{ inputs.tag }}" ]; then
+                [ "${{ inputs.tag }}" = "$TAG" ] || { echo "::error::${{ inputs.tag }} does not match its manifest version $VERSION"; exit 1; }
+                echo "go=true" >> "$GITHUB_OUTPUT"
+              elif gh release view "$TAG" >/dev/null 2>&1; then
+                echo "Release $TAG already exists; bump the version in src/manifest.json to publish a new one." | tee -a "$GITHUB_STEP_SUMMARY"
+                echo "go=false" >> "$GITHUB_OUTPUT"
+              else
+                echo "go=true" >> "$GITHUB_OUTPUT"
+              fi ;;
+          esac
           node scripts/release-notes.mjs "$VERSION" > release-notes.md
 
       - name: Build the GitHub packages (repo baked in for update checks)
+        if: steps.v.outputs.go == 'true'
         env:
           SNAG_REPO: ${{ github.repository }}
         run: node scripts/build.mjs chrome edge firefox
 
       - name: Source archive (GPL requires the complete source with every release)
+        if: steps.v.outputs.go == 'true'
         run: git archive --format=zip --prefix=snag-${{ steps.v.outputs.version }}/ -o dist/snag-source-${{ steps.v.outputs.version }}.zip HEAD
 
       - name: Sign Firefox build (addons.mozilla.org)
-        if: env.AMO_JWT_ISSUER != '' && env.AMO_JWT_SECRET != ''
+        if: steps.v.outputs.go == 'true' && env.AMO_JWT_ISSUER != '' && env.AMO_JWT_SECRET != ''
         run: |
           npx -y web-ext@10 sign --source-dir dist/firefox --artifacts-dir dist/signed \
             --channel "$FIREFOX_CHANNEL" --api-key "$AMO_JWT_ISSUER" --api-secret "$AMO_JWT_SECRET" \
@@ -63,24 +87,27 @@ jobs:
           fi
 
       - name: Write latest.json (what installed copies check for updates)
-        run: node scripts/latest-json.mjs "${{ github.repository }}" "$TAG"
+        if: steps.v.outputs.go == 'true'
+        run: node scripts/latest-json.mjs "${{ github.repository }}" "${{ steps.v.outputs.tag }}"
 
-      - name: Create the GitHub release
-        env:
-          GH_TOKEN: ${{ secrets.RELEASE_TOKEN || github.token }}   # a personal token makes you the release author
+      - name: Create or update the GitHub release
+        if: steps.v.outputs.go == 'true'
         run: |
           shopt -s nullglob
-          FILES=(dist/snag-chrome-${{ steps.v.outputs.version }}.zip dist/snag-edge-${{ steps.v.outputs.version }}.zip dist/snag-firefox-*.zip dist/snag-firefox-*.xpi dist/snag-source-${{ steps.v.outputs.version }}.zip dist/latest.json)
+          V=${{ steps.v.outputs.version }}; TAG=${{ steps.v.outputs.tag }}
+          FILES=(dist/snag-chrome-$V.zip dist/snag-edge-$V.zip dist/snag-firefox-*.zip dist/snag-firefox-*.xpi dist/snag-source-$V.zip dist/latest.json)
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "${FILES[@]}" --clobber
           else
-            gh release create "$TAG" "${FILES[@]}" --title "Snag ${{ steps.v.outputs.version }}" --notes-file release-notes.md --verify-tag
+            # creates tag $TAG on this commit through the API (no commit is pushed)
+            gh release create "$TAG" "${FILES[@]}" --title "Snag $V" --notes-file release-notes.md --target "$(git rev-parse HEAD)" --latest
           fi
 
       - name: Summary
+        if: steps.v.outputs.go == 'true'
         run: |
           {
             echo "## Snag ${{ steps.v.outputs.version }}"
-            echo "- GitHub release: https://github.com/${{ github.repository }}/releases/tag/$TAG"
-            [ -n "$AMO_JWT_ISSUER" ] && echo "- Firefox: signed on the **$FIREFOX_CHANNEL** channel" || echo "- Firefox: skipped signing (no AMO_JWT_* secrets); unsigned zip attached"
+            echo "- Release: https://github.com/${{ github.repository }}/releases/tag/${{ steps.v.outputs.tag }}"
+            [ -n "$AMO_JWT_ISSUER" ] && echo "- Firefox: signed on the **$FIREFOX_CHANNEL** channel" || echo "- Firefox: not signed (no AMO_JWT_* secrets); the unsigned zip is attached"
           } >> "$GITHUB_STEP_SUMMARY"

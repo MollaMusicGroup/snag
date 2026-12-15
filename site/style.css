@@ -35,7 +35,7 @@ p { margin: 0 0 1em; }
 
 /* hero: the panel itself is the picture */
 .hero { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); align-items: center; gap: clamp(2rem, 5vw, 5rem);
-  padding: clamp(2rem, 6vw, 5rem) 0 0 clamp(1.25rem, 5vw, 4rem); }
+  padding-block: clamp(2rem, 6vw, 5rem) 0; padding-inline: clamp(1.25rem, 5vw, 4rem) 0; }
 .hero h1 { font-size: clamp(3.2rem, 8.4vw, 7.4rem); line-height: .92; letter-spacing: -.045em; margin-bottom: 1.75rem; max-width: 9ch; }
 .lede { font-size: clamp(1.1rem, 1.6vw, 1.3rem); line-height: 1.5; color: #222; max-width: var(--measure); }
 .actions { display: flex; align-items: center; gap: 1.5rem; margin: 2rem 0 1rem; flex-wrap: wrap; }
@@ -45,7 +45,7 @@ p { margin: 0 0 1em; }
 .quiet { font-weight: 600; text-decoration: underline; }
 .fine { font-size: .92rem; color: var(--gray); }
 .hero-shot { margin: 0; background: var(--blue); align-self: stretch; display: flex; align-items: center; justify-content: center;
-  padding: clamp(2rem, 5vw, 4.5rem) clamp(1.5rem, 4vw, 3rem); border-radius: 28px 0 0 0; }
+  padding: clamp(2rem, 5vw, 4.5rem) clamp(1.5rem, 4vw, 3rem); border-radius: 0; border-start-start-radius: 28px; }
 .hero-shot img, .hero-shot video { display: block; width: min(100%, 380px); height: auto; border-radius: 14px; box-shadow: 0 30px 60px -20px rgba(0, 0, 40, .45); background: #fff; }
 
 /* sections share one column system */
@@ -95,7 +95,7 @@ section { padding: clamp(4rem, 9vw, 7.5rem) clamp(1.25rem, 5vw, 4rem) 0; }
 
 /* smaller screens */
 @media (max-width: 900px) {
-  .hero { grid-template-columns: 1fr; padding-right: clamp(1.25rem, 5vw, 4rem); }
+  .hero { grid-template-columns: 1fr; padding-inline-end: clamp(1.25rem, 5vw, 4rem); }
   .hero-shot { border-radius: 22px; margin-bottom: 0; }
   .steps { grid-template-columns: 1fr; }
   .steps .shot { max-width: 420px; }
@@ -117,7 +117,10 @@ section { padding: clamp(4rem, 9vw, 7.5rem) clamp(1.25rem, 5vw, 4rem) 0; }
 @font-face { font-family: "Plex Arabic"; src: url(/fonts/ibm-plex-sans-arabic-arabic-600-normal.woff2) format("woff2"); font-weight: 600 800; font-display: swap; unicode-range: U+0600-06FF, U+0750-077F, U+FB50-FDFF, U+FE70-FEFF; }
 body.rtl { font-family: "DM Sans", "Plex Arabic", system-ui, sans-serif; }
 body.rtl h1, body.rtl h2, body.rtl h3 { letter-spacing: 0; }
-.top nav a.lang { color: var(--ink); font-weight: 600; }
+.top nav { align-items: center; }
+.top nav a.lang { display: inline-flex; align-items: center; padding: 4px; margin: -4px; border-radius: 6px; }
+.top nav a.lang img { width: 24px; height: 16px; border-radius: 3px; box-shadow: 0 0 0 1px rgba(0, 0, 0, .12); object-fit: cover; }
+.top nav a.lang:hover img { box-shadow: 0 0 0 2px var(--ink); }
 .top nav a[aria-current="page"] { color: var(--ink); }
 
 .install-head { padding-top: clamp(2rem, 5vw, 4rem); }
@@ -181,3 +184,28 @@ body.rtl .g-section th, body.rtl .g-section td { padding-inline: 0 1rem; }
   .g-section tr { display: grid; padding: .8rem 0; border-bottom: 1px solid var(--line); }
   .g-section td { border: 0; padding: .15rem 0; }
 }
+
+/* ───────────── changelog (generated from CHANGELOG.md / docs/CHANGELOG.ar.md) ───────────── */
+.cl-list { padding-top: clamp(2rem, 5vw, 3.5rem); }
+.cl-item { display: grid; grid-template-columns: minmax(9rem, 14rem) minmax(0, 1fr); gap: clamp(1rem, 4vw, 3.5rem); padding: 2rem 0; border-top: 1px solid var(--line); max-width: 68rem; }
+.cl-item:first-child { border-top: 2px solid var(--ink); }
+.cl-meta h2 { font-size: clamp(1.6rem, 2.6vw, 2.2rem); letter-spacing: -.02em; }
+.cl-meta h2 a { text-decoration: none; }
+.cl-meta h2 a:hover { color: var(--blue); }
+.cl-latest { display: inline-block; margin-top: .4rem; padding: .15rem .6rem; border-radius: 999px; background: var(--blue); color: #fff; font-size: .8rem; font-weight: 600; }
+.cl-meta time { display: block; color: var(--gray); font-size: .95rem; margin-top: .35rem; }
+.cl-name { margin: .35rem 0 0; font-weight: 600; color: #333; }
+.cl-body ul { margin: 0; padding-inline-start: 1.15rem; }
+.cl-body li { margin-bottom: .65rem; line-height: 1.55; color: #222; }
+.cl-body li::marker { color: var(--blue); }
+.cl-body p { color: #222; max-width: 46rem; }
+.cl-body code { font-size: .86em; }
+@media (max-width: 700px) { .cl-item { grid-template-columns: 1fr; gap: .75rem; } }
+
+/* Arabic: no negative tracking, a little more line height */
+body.rtl .hero h1 { letter-spacing: 0; line-height: 1.15; max-width: none; }
+body.rtl h2, body.rtl .steps h3 { letter-spacing: 0; }
+body.rtl .lede, body.rtl p, body.rtl dd, body.rtl li { line-height: 1.75; }
+body.rtl .handles dl div { border-top-width: 2px; }
+body.rtl .browsers th { text-align: right; padding: 0 0 .6rem 1rem; }
+body.rtl .browsers td { padding: 1rem 0 1rem 1rem; }
