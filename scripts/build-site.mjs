@@ -51,7 +51,6 @@ const T = {
     clIntro: 'Every version of Snag and what changed in it. New versions also appear on the GitHub releases page with their files.',
     latest: 'Latest', getLatest: 'Download the latest version',
     use: 'Responsible use', useDesc: 'What Snag is for, and what it isn’t.',
-    useNote: 'Snag is for media you have the right to keep. Don’t use it to copy or share copyrighted work without permission.',
   },
   ar: {
     dir: 'rtl',
@@ -66,7 +65,6 @@ const T = {
     clIntro: 'كل إصدار من Snag وما تغيّر فيه. تظهر الإصدارات الجديدة أيضًا في صفحة الإصدارات على GitHub مع ملفاتها.',
     latest: 'الأحدث', getLatest: 'تنزيل أحدث إصدار',
     use: 'الاستخدام المسؤول', useDesc: 'لماذا صُمم Snag، وما لا يجوز استخدامه فيه.',
-    useNote: 'Snag لحفظ الوسائط التي يحق لك الاحتفاظ بها. لا تستخدمه لنسخ أو مشاركة أعمال محمية بحقوق النشر دون إذن.',
   },
 };
 
@@ -130,7 +128,6 @@ function footer(lang) {
   return `<footer class="foot">
   <p>${esc(t.builtBy)} <a href="https://www.mollamusic.co">Molla Music Group</a></p>
   <p class="links"><a href="${REPO}/releases" rel="noopener">${esc(t.releases)}</a><a href="/changelog/">${esc(t.whatsNew)}</a><a href="/use/">${esc(t.use)}</a><a href="${REPO}/issues" rel="noopener">${esc(t.problem)}</a></p>
-  <p class="use-note">${esc(t.useNote)} <a href="/use/">${esc(t.use)}</a></p>
 </footer>`;
 }
 
