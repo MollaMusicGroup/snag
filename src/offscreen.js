@@ -1,6 +1,7 @@
 import { isMaster, parseMaster, parseMedia } from './hls.js';
 import { getDirHandle, dirPermission, uniqueFile } from './fsdir.js';
-import { makeAudio, mux, abortFF, FF_LIMIT } from './ff.js';
+import { makeAudio, mux, cut, abortFF, analyzeAudio, FF_LIMIT } from './ff.js';
+import { bandwidth, verdict, tempo, musicalKey } from './analyze.js';
 import { parseMpd } from './mpd.js';
 import { buildInit, createMuxer, isFmp4Init } from './fmp4mux.js';
 
@@ -66,6 +67,10 @@ chrome.runtime.onMessage.addListener((msg, _s, reply) => {
       reply({ ok: true, mpd: { duration: m.duration, live: m.live, drm: m.drm, video: m.video.map(strip), audio: m.audio.map(strip) } });
     } catch (e) { reply({ ok: false, error: e.message }); }
     return;
+  }
+  if (msg.type === 'analyze-item') {
+    analyzeItem(msg.item, msg.choice || {}).then(r => reply({ ok: true, report: r }), e => reply({ ok: false, error: e.message }));
+    return true;
   }
   if (msg.type === 'yt-solve') {
     solveChallenges(msg.playerUrl, msg.n || [], msg.sig || []).then(r => reply({ ok: true, ...r }), e => reply({ ok: false, error: e.message }));
@@ -248,6 +253,7 @@ async function downloadTrack(url, job, settings, c, rep, sink, { suffix = '', au
     await sink.write(data);
   }
 
+  if (job.trim && !live) { const r = clipSegments(pl.segments, job.trim); pl = { ...pl, segments: r.segs, totalDuration: r.segs.reduce((a, x) => a + x.duration, 0) }; (job.__trimBase ||= {})[audio ? 'a' : 'v'] = r.base; }
   const doneSeq = new Set();
   let durDone = 0;
   rep.st.phase = audio ? 'audio' : (live ? 'live' : 'video');
@@ -390,6 +396,21 @@ async function fetchCover(url) {
   try { const r = await fetch(url); if (!r.ok) return null; return new Uint8Array(await r.arrayBuffer()); } catch { return null; }
 }
 
+// Keep only the segments that overlap the clip; returns the time (s) where the first kept segment starts
+function clipSegments(segs, trim) {
+  if (!trim) return { segs, base: 0 };
+  let t = 0, base = null; const out = [];
+  for (const sg of segs) {
+    const d = sg.duration || 0, a = t, b = t + d; t = b;
+    if (b <= trim.start - 0.01) continue;
+    if (trim.end && a >= trim.end) break;
+    if (base == null) base = a;
+    out.push(sg);
+  }
+  return { segs: out.length ? out : segs, base: base ?? 0 };
+}
+const relTrim = (trim, base) => trim ? { ss: Math.max(0, trim.start - base), to: trim.end ? trim.end - base : null } : null;
+
 /* ───────── segmented tracks (DASH reps, HLS media playlists) → streamed + merged ───────── */
 
 async function* orderedFetch(segs, c, rep, conc = 6) {
@@ -440,9 +461,15 @@ async function referHosts(job, tracks) {
 }
 
 async function runSegmented(job, settings, c, rep, sink, tracks, notes) {
+  let trimRel = null;
+  if (job.trim) {
+    for (const k of ['video', 'audio']) if (tracks[k]) { const r = clipSegments(tracks[k].segs, job.trim); tracks[k] = { ...tracks[k], segs: r.segs, base: r.base }; }
+    // the two tracks can start at slightly different segment boundaries — trim each relative to its own start
+    trimRel = { v: relTrim(job.trim, tracks.video?.base || 0), a: relTrim(job.trim, tracks.audio?.base || 0) };
+  }
   await referHosts(job, tracks);
   const conc = Math.max(1, Math.min(16, settings.concurrency | 0 || 6));
-  const meta = { title: job.title, artist: job.author || '', comment: job.pageUrl };
+  const meta = { title: job.tags?.title || job.title, artist: job.tags?.artist || job.author || '', date: job.tags?.year || '', comment: job.pageUrl, ...(job.analysis ? { bpm: job.analysis.bpm, key: job.analysis.key } : {}) };
   const conv = label => p => { rep.st.phase = 'converting'; rep.st.phaseLabel = label; rep.st.convertPct = p; rep.tick(); };
   const written = [];
   rep.st.segTotal = (tracks.video?.segs.length || 0) + (tracks.audio?.segs.length || 0);
@@ -460,7 +487,7 @@ async function runSegmented(job, settings, c, rep, sink, tracks, notes) {
   if (tracks.video) {
     rep.st.phase = 'video';
     const videoInit = tracks.video.init ? await fetchBuf(tracks.video.init.url, c, tracks.video.init.range) : null;
-    const canMux = videoInit && isFmp4Init(videoInit) && (!tracks.audio || (audioInit && isFmp4Init(audioInit)));
+    const canMux = !job.trim && videoInit && isFmp4Init(videoInit) && (!tracks.audio || (audioInit && isFmp4Init(audioInit)));
     if (canMux) {
       c.converting = false;
       await sink.open('mp4');
@@ -487,13 +514,15 @@ async function runSegmented(job, settings, c, rep, sink, tracks, notes) {
         const aExt = /webm/.test(tracks.audio.mime) ? 'webm' : 'm4a';
         if (videoData.byteLength + audioData.byteLength <= FF_LIMIT) {
           c.converting = true;
-          out = await mux(videoData, audioData.slice(), { ext: vExt === 'webm' && aExt === 'webm' ? 'webm' : 'mkv', meta, vExt, aExt, progress: conv('Merging video + audio') });
+          const outExt = vExt === 'webm' && aExt === 'webm' ? 'webm' : (vExt === 'mp4' && aExt === 'm4a' ? 'mp4' : 'mkv');
+          out = await mux(videoData, audioData.slice(), { ext: outExt, meta, vExt, aExt, trim: trimRel?.v, trimA: trimRel?.a, progress: conv(job.trim ? 'Cutting the clip' : 'Merging video + audio') });
           c.converting = false;
         } else {
           notes.push('Too large to merge in the browser — saved video and audio as separate files');
           out = { data: videoData, ext: vExt };
         }
-      } else out = { data: videoData, ext: vExt };
+      } else if (job.trim) { c.converting = true; out = await cut(videoData, { inExt: vExt, trim: trimRel.v, meta, progress: conv('Cutting the clip') }); c.converting = false; }
+      else out = { data: videoData, ext: vExt };
       await sink.open(out.ext); await sink.write(out.data);
       written.push({ ext: out.ext, suffix: '', result: await sink.close(), main: true });
     }
@@ -504,13 +533,16 @@ async function runSegmented(job, settings, c, rep, sink, tracks, notes) {
     const audioData = concat([...(audioInit ? [audioInit] : []), ...audioSegs]);
     audioSegs = [];
     const inExt = /webm/.test(tracks.audio.mime) ? 'webm' : 'm4a';
+    rep.durationHint = job.duration || 0;
+    if (audioData.byteLength <= FF_LIMIT) await reportForJob(job, settings, audioData, inExt, rep);
+    Object.assign(meta, job.analysis ? { bpm: job.analysis.bpm, key: job.analysis.key } : {});
     let out;
     if (audioData.byteLength <= FF_LIMIT) {
       try {
         c.converting = true;
         const cover = settings.embedCover ? await fetchCover(job.thumbnail) : null;
         const label = FMT_LABEL[job.audioFormat] || 'audio';
-        out = await makeAudio(audioData, { format: job.audioFormat, meta, cover, inExt, progress: conv(job.audioFormat === 'original' ? 'Saving audio' : 'Converting to ' + label) });
+        out = await makeAudio(audioData, { format: job.audioFormat, meta, cover, inExt, trim: trimRel?.a, progress: conv(job.audioFormat === 'original' ? 'Saving audio' : 'Converting to ' + label) });
         c.converting = false;
       } catch (e) { notes.push('Audio conversion failed: ' + e.message); }
     }
@@ -525,6 +557,67 @@ async function runSegmented(job, settings, c, rep, sink, tracks, notes) {
   // main output last (its completion marks the job done)
   written.sort((a, b) => a.main - b.main);
   return finish(job, sink, rep, written, notes);
+}
+
+/* ───────── audio report ───────── */
+
+function pngToDataUrl(png) {
+  if (!png) return null;
+  let bin = ''; for (let i = 0; i < png.length; i += 0x8000) bin += String.fromCharCode.apply(null, png.subarray(i, i + 0x8000));
+  return 'data:image/png;base64,' + btoa(bin);
+}
+
+/** Full report for audio bytes. Copies the input (FFmpeg takes ownership of what it's given). */
+async function audioReport(bytes, inExt) {
+  const a = await analyzeAudio(bytes.slice(), { inExt });
+  const bw = bandwidth(a.pcm, a.rate);
+  const k = musicalKey(a.pcm, a.rate);
+  return {
+    codec: a.codec, sampleRate: a.rate,
+    cutoffHz: bw?.hz ?? null, cliffDb: bw?.cliffDb ?? null, verdict: verdict(bw, a.codec, inExt),
+    lufs: a.lufs, lra: a.lra, truePeak: a.truePeak,
+    bpm: tempo(a.pcm, a.rate), key: k?.key || null, camelot: k?.camelot || null, keyConfidence: k?.confidence ?? null,
+    spectrogram: pngToDataUrl(a.png)
+  };
+}
+
+async function reportForJob(job, settings, bytes, inExt, rep) {
+  if (!settings.featAudioCheck || !bytes || (job.trim ? false : (rep.durationHint || 0) > 20 * 60)) return;
+  try {
+    rep.st.phase = 'converting'; rep.st.phaseLabel = 'Checking audio quality'; rep.st.convertPct = 0; rep.tick(true);
+    const r = await audioReport(bytes, inExt);
+    const { spectrogram, ...summary } = r;
+    job.analysis = summary;                                       // BPM + key go into the file's tags
+    await send({ type: 'analysis', jobId: job.id, summary, spectrogram });
+  } catch (e) { console.warn('analysis failed', e); }
+}
+
+// fetch just the audio of a detected item and report on it (nothing is saved)
+async function analyzeItem(item, choice) {
+  const c = controller('an-' + Math.random()), rep = reporter({ id: 'an', total: null, kind: 'x' });
+  rep.tick = async () => {};
+  try {
+    if (item.kind === 'yt') {
+      const a = item.audio.find(x => x.itag === choice.audioItag) || item.audio[0];
+      if (!a) throw new Error('no audio stream');
+      return await audioReport(await chunked(a.url, a.size, c, rep), /webm/.test(a.mime) ? 'webm' : 'm4a');
+    }
+    if (item.kind === 'dash') {
+      const t = await dashTracks({ mpdUrl: item.mpdUrl, mode: 'audio', audioRep: choice.audioRep ?? item.audio[0]?.id, videoRep: null });
+      if (!t.audio) throw new Error('no audio track');
+      const parts = t.audio.init ? [await fetchBuf(t.audio.init.url, c, t.audio.init.range)] : [];
+      for await (const b of orderedFetch(t.audio.segs, c, rep, 6)) parts.push(b);
+      return await audioReport(concat(parts), /webm/.test(t.audio.mime) ? 'webm' : 'm4a');
+    }
+    if (item.kind === 'hls') {
+      const url = choice.audioOnlyUrl || item.variants.find(v => v.audioUrl)?.audioUrl || [...item.variants].sort((x, y) => x.bandwidth - y.bandwidth)[0].url;
+      const t = await hlsTrack(url, c);
+      const parts = t.init ? [await fetchBuf(t.init.url, c, t.init.range)] : [];
+      for await (const b of orderedFetch(t.segs, c, rep, 6)) parts.push(b);
+      return await audioReport(concat(parts), t.fmp4 ? 'mp4' : 'ts');
+    }
+    return await audioReport(await fetchAll(item.url, c, rep), item.ext);
+  } finally { ctls.delete(c.jobId); }
 }
 
 /* ───────── job runner ───────── */
@@ -584,16 +677,20 @@ async function run(job, settings) {
 
     /* ── 2. FFmpeg ── */
     c.converting = true;
-    const meta = { title: job.title, artist: job.author || '', comment: job.pageUrl };
+    const trimFor = k => job.trim ? relTrim(job.trim, job.__trimBase?.[k] || 0) : null;
+    const meta = { title: job.tags?.title || job.title, artist: job.tags?.artist || job.author || '', date: job.tags?.year || '', comment: job.pageUrl, ...(job.analysis ? { bpm: job.analysis.bpm, key: job.analysis.key } : {}) };
     const conv = label => p => { rep.st.phase = 'converting'; rep.st.phaseLabel = label; rep.st.convertPct = p; rep.tick(); };
     const cover = settings.embedCover ? await fetchCover(job.thumbnail) : null;
-    const audioSource = () => audioData ? { input: audioData, inExt: aExt } : { input: videoData, inExt: vExt };
+    const audioSource = () => audioData ? { input: audioData, inExt: aExt, trim: trimFor('a') } : { input: videoData, inExt: vExt, trim: trimFor('v') };
 
+    rep.durationHint = job.duration || 0;
+    if (job.mode === 'audio' || job.alsoAudio) { const src = audioSource(); if (src.input && src.input.byteLength <= FF_LIMIT) await reportForJob(job, settings, src.input, src.inExt, rep); }
+    Object.assign(meta, job.analysis ? { bpm: job.analysis.bpm, key: job.analysis.key } : {});
     if (job.mode === 'audio') {
       const src = audioSource();
       if (!src.input) throw new Error('No audio stream found');
       const label = FMT_LABEL[job.audioFormat] || 'audio';
-      const r = await makeAudio(src.input, { format: job.audioFormat, meta, cover, inExt: src.inExt, progress: conv(job.audioFormat === 'original' ? 'Saving audio' : 'Converting to ' + label) });
+      const r = await makeAudio(src.input, { format: job.audioFormat, meta, cover, inExt: src.inExt, trim: src.trim, progress: conv(job.audioFormat === 'original' ? 'Saving audio' : 'Converting to ' + label) });
       outputs.push({ data: r.data, ext: r.ext, suffix: '' });
     } else {
       // FFmpeg takes ownership of the buffers it's given, so make the audio copy first (from a copy if the bytes are reused)
@@ -604,7 +701,7 @@ async function run(job, settings) {
         else {
           try {
             const label = FMT_LABEL[job.audioFormat] || 'audio';
-            audioCopy = await makeAudio(src.input.slice(), { format: job.audioFormat, meta, cover, inExt: src.inExt, progress: conv('Saving audio copy' + (job.audioFormat === 'original' ? '' : ' (' + label + ')')) });
+            audioCopy = await makeAudio(src.input.slice(), { format: job.audioFormat, meta, cover, inExt: src.inExt, trim: src.trim, progress: conv('Saving audio copy' + (job.audioFormat === 'original' ? '' : ' (' + label + ')')) });
           } catch (e) { notes.push('Audio copy failed: ' + e.message); }
         }
       }
@@ -616,9 +713,13 @@ async function run(job, settings) {
           outputs.push({ data: audioData, ext: aExt === 'webm' ? 'weba' : aExt, suffix: ' (audio track)' });
           main = { data: videoData, ext: vExt, suffix: '' };
         } else {
-          const r = await mux(videoData, audioData, { ext, meta, vExt, aExt, progress: conv('Merging video + audio') });
+          const r = await mux(videoData, audioData, { ext, meta, vExt, aExt, trim: trimFor('v'), trimA: trimFor('a'), progress: conv(job.trim ? 'Cutting the clip' : 'Merging video + audio') });
           main = { data: r.data, ext: r.ext, suffix: '' };
         }
+      } else if (job.trim) {
+        const src = videoData ? { d: videoData, e: vExt, k: 'v' } : { d: audioData, e: aExt, k: 'a' };
+        const r = await cut(src.d, { inExt: src.e === 'ts' ? 'ts' : src.e, ext: src.e === 'ts' ? 'mp4' : src.e, trim: trimFor(src.k), meta, progress: conv('Cutting the clip') });
+        main = { data: r.data, ext: r.ext, suffix: '' };
       } else {
         main = { data: videoData || audioData, ext: videoData ? vExt : aExt, suffix: '' };
       }

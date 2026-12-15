@@ -1,7 +1,22 @@
-# Snag — Media Downloader (v1.5)
+# Snag — Media Downloader (v1.6)
 
 Install: unzip → chrome://extensions → Developer mode → "Load unpacked" → pick this folder
 (if you had v1.0 loaded, remove it first or click its reload ↻ button after replacing the folder).
+
+## New in 1.6
+- **Settings → Features**: a switch for every feature. Audio check is OFF by default.
+- **Blocked websites**: `xxx.com` blocks that site, `*.xxx.com` also blocks every subdomain, `*` is a wildcard anywhere.
+- **Audio check** (turn on in Features): spectrogram, real bandwidth with a lossy / upscaled-"lossless" verdict,
+  LUFS, true peak, loudness range, BPM, key + Camelot. "Check audio" on any item; automatic on audio downloads;
+  BPM and key are written into the file's tags.
+- **Clip and trim**: start/end fields, or press Now while the preview plays.
+- **Smart tags**: "ZIAD ZAC, $AVAGE - PERSONA | زياد زاك وساڤج - بيرسونا" → artist "ZIAD ZAC, $AVAGE", title "PERSONA (بيرسونا)", year.
+  Editable under "Name, tags and folder". New name tokens: {artist} {track} {year}.
+- **Playlists and channels**: open a YouTube playlist or channel → "Download all" (as video or audio, any format)
+  into a folder named after the list. Each video's links are fetched when its turn comes.
+- **Download queue**: N at a time (Settings → Downloading), automatic retry after network errors,
+  unfinished downloads restart after Chrome is closed.
+- **Subtitles (.srt) and description (.txt)** for YouTube videos.
 
 ## New in 1.5 — Molla brand theme
 - Molla palette: black, dark gray #5B5B5B, Molla blue #3F57F7, white (with the 50% / 25% tints).

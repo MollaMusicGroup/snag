@@ -54,6 +54,38 @@
 
   <!-- ───── settings ───── -->
   <section id="view-settings" class="view" aria-label="Settings">
+    <div class="group" id="features">
+      <h3>Features</h3>
+      <p class="hint">Turn off anything you don't use. Changes apply right away.</p>
+      <div class="feat-list">
+        <label class="switch"><input type="checkbox" data-feat="featYouTube"><span class="knob"></span><span><b>YouTube</b><small>Find and download YouTube videos and audio</small></span></label>
+        <label class="switch"><input type="checkbox" data-feat="featPlaylists"><span class="knob"></span><span><b>Playlists and channels</b><small>Download a whole YouTube playlist or channel in one go</small></span></label>
+        <label class="switch"><input type="checkbox" data-feat="featStreams"><span class="knob"></span><span><b>Streams on other sites</b><small>HLS and DASH video players, including 4K and live recording</small></span></label>
+        <label class="switch"><input type="checkbox" data-feat="featFiles"><span class="knob"></span><span><b>Video and audio files</b><small>Plain MP4, WebM, MP3, M4A… files played on a page</small></span></label>
+        <label class="switch"><input type="checkbox" data-feat="featPreview"><span class="knob"></span><span><b>Preview</b><small>Click a thumbnail to play it before downloading</small></span></label>
+        <label class="switch"><input type="checkbox" data-feat="alsoAudio"><span class="knob"></span><span><b>Save the audio with every video</b><small>A separate audio file next to each video</small></span></label>
+        <label class="switch"><input type="checkbox" data-feat="featTags"><span class="knob"></span><span><b>Smart tags</b><small>Artist, title and year from the video title, written into audio files</small></span></label>
+        <label class="switch"><input type="checkbox" data-feat="embedCover"><span class="knob"></span><span><b>Cover art</b><small>The thumbnail becomes the album cover in MP3, FLAC and M4A</small></span></label>
+        <label class="switch"><input type="checkbox" data-feat="featClip"><span class="knob"></span><span><b>Clip and trim</b><small>Save only part of a video or song</small></span></label>
+        <label class="switch"><input type="checkbox" data-feat="featExtras"><span class="knob"></span><span><b>Subtitles and description</b><small>Save YouTube captions (.srt) and the description (.txt)</small></span></label>
+        <label class="switch"><input type="checkbox" data-feat="featAudioCheck"><span class="knob"></span><span><b>Audio check</b><small>Spectrogram, real bandwidth, LUFS, true peak, BPM and key; BPM and key go into tags</small></span></label>
+        <label class="switch"><input type="checkbox" data-feat="autoRetry"><span class="knob"></span><span><b>Retry failed downloads</b><small>Try twice more after a network error</small></span></label>
+        <label class="switch"><input type="checkbox" data-feat="notify"><span class="knob"></span><span><b>Notifications</b><small>Tell me when a download finishes</small></span></label>
+        <label class="switch"><input type="checkbox" data-feat="featContextMenu"><span class="knob"></span><span><b>Right-click menu</b><small>“Snag this link” on links and media</small></span></label>
+      </div>
+    </div>
+
+    <div class="group">
+      <h3>Blocked websites</h3>
+      <p class="hint">Snag ignores these sites completely. <b class="code">xxx.com</b> blocks that site, <b class="code">*.xxx.com</b> also blocks every subdomain, and <b class="code">*</b> works as a wildcard anywhere.</p>
+      <div id="block-list"></div>
+      <div class="row">
+        <input id="block-input" type="text" placeholder="*.example.com" spellcheck="false" aria-label="Website to block">
+        <button id="btn-block" class="btn-quiet">Block</button>
+      </div>
+      <button id="btn-block-current" class="text-btn">Block the site in the current tab</button>
+    </div>
+
     <div class="group">
       <h3>Audio</h3>
       <label class="field">Main button downloads
@@ -70,8 +102,6 @@
           <option value="flac">FLAC — 16-bit, 44.1 kHz, lossless</option>
         </select>
       </label>
-      <label class="switch"><input id="s-also" type="checkbox"><span class="knob"></span>Save the audio too when downloading a video</label>
-      <label class="switch"><input id="s-cover" type="checkbox"><span class="knob"></span>Add cover art, title and artist to audio files</label>
       <p class="hint">Snag always takes the best audio stream on offer. Converting can't add quality the source doesn't have.</p>
     </div>
 
@@ -82,6 +112,7 @@
       </label>
       <div class="chips small" id="tpl-chips">
         <button data-t="{title}">title</button><button data-t="{site}">site</button><button data-t="{quality}">quality</button>
+        <button data-t="{artist}">artist</button><button data-t="{track}">track</button><button data-t="{year}">year</button>
         <button data-t="{date}">date</button><button data-t="{time}">time</button><button data-t="{type}">type</button>
       </div>
       <p class="hint">Example: <span id="tpl-preview" class="example"></span></p>
@@ -111,6 +142,14 @@
     </div>
 
     <div class="group">
+      <h3>Downloading</h3>
+      <label class="field">Downloads at the same time
+        <select id="s-par"><option>1</option><option>2</option><option>3</option><option>4</option><option>6</option></select>
+      </label>
+      <p class="hint">Waiting downloads start as soon as a slot frees up. Unfinished downloads pick up again after Chrome restarts.</p>
+    </div>
+
+    <div class="group">
       <h3>Streams</h3>
       <label class="switch"><input id="s-mp4" type="checkbox"><span class="knob"></span>Save streams as MP4</label>
       <label class="field"><span>Parallel downloads per stream: <b id="conc-val"></b></span>
@@ -119,9 +158,8 @@
       <label class="field">Hide files smaller than (KB)
         <input id="s-min" type="number" min="0" step="50">
       </label>
-      <label class="switch"><input id="s-notify" type="checkbox"><span class="knob"></span>Notify me when a download finishes</label>
     </div>
-    <p class="hint center">Snag 1.5 · everything included, no account</p>
+    <p class="hint center">Snag 1.6 · everything included, no account</p>
   </section>
 </main>
 
@@ -140,6 +178,7 @@
       </div>
     </div>
     <div class="preview" hidden></div>
+    <div class="report" hidden></div>
     <p class="warn" hidden></p>
     <div class="split">
       <button class="go">
@@ -168,8 +207,32 @@
         </div>
         <p class="fmt-note"></p>
       </div>
+      <details class="more clip">
+        <summary>Clip <span class="sum-note clip-note"></span></summary>
+        <div class="clip-row">
+          <label class="field">Start
+            <span class="time-row"><input class="t-start" type="text" inputmode="numeric" placeholder="0:00" spellcheck="false"><button class="text-btn set-start" title="Use the preview's current position">Now</button></span>
+          </label>
+          <label class="field">End
+            <span class="time-row"><input class="t-end" type="text" inputmode="numeric" placeholder="end" spellcheck="false"><button class="text-btn set-end" title="Use the preview's current position">Now</button></span>
+          </label>
+        </div>
+        <p class="hint">Play the preview and press Now to mark the start and end. Video clips cut on the nearest keyframe; audio clips are exact.</p>
+        <button class="text-btn clip-clear">Use the whole thing</button>
+      </details>
+      <details class="more extras">
+        <summary>Subtitles and description</summary>
+        <label class="field">Subtitles
+          <select class="subs"><option value="">None</option></select>
+        </label>
+        <label class="switch desc"><input type="checkbox"><span class="knob"></span>Save the description as a text file</label>
+      </details>
       <details class="where">
-        <summary>Name and folder</summary>
+        <summary>Name, tags and folder</summary>
+        <div class="tag-row">
+          <label class="field">Artist <input class="tag-artist" type="text" spellcheck="false"></label>
+          <label class="field">Title <input class="tag-title" type="text" spellcheck="false" dir="auto"></label>
+        </div>
         <label class="field">File name
           <span class="name-row"><input class="fname" type="text" spellcheck="false"><span class="ext"></span></span>
         </label>
@@ -185,6 +248,7 @@
         </label>
       </details>
       <div class="sheet-foot">
+        <button class="text-btn check">Check audio</button>
         <button class="text-btn copy">Copy link</button>
         <button class="text-btn hide">Hide from this list</button>
       </div>
@@ -204,6 +268,7 @@
     </div>
     <div class="meter" aria-hidden="true"><i></i></div>
     <div class="j-stats"><span class="j-bytes"></span><span class="j-rate"></span></div>
+    <details class="j-report" hidden><summary class="j-summary"></summary><div class="report"></div></details>
   </article>
 </template>
 

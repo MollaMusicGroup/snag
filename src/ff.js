@@ -25,9 +25,18 @@ export async function abortFF() {
   try { (await p).terminate(); } catch {}
 }
 
-// one FFmpeg job at a time
+// one FFmpeg job at a time; if the WebAssembly instance crashes, start a fresh one and retry once
+const CRASH = /memory access out of bounds|RuntimeError|unreachable|Aborted|index out of bounds|called after terminate/i;
 function exclusive(fn) {
-  const run = queue.then(fn, fn);
+  const guarded = async () => {
+    try { return await fn(); }
+    catch (e) {
+      if (!CRASH.test(String(e?.message || e))) throw e;
+      await abortFF();
+      return fn();
+    }
+  };
+  const run = queue.then(guarded, guarded);
   queue = run.catch(() => {});
   return run;
 }
@@ -43,7 +52,8 @@ async function exec(ff, args) {
 
 async function probe(ff, file) {
   logs.length = 0;
-  try { await ff.exec(['-hide_banner', '-i', file]); } catch {}
+  // decode nothing (-t 0) into the null muxer so FFmpeg exits cleanly — an error exit can corrupt the wasm heap
+  try { await ff.exec(['-hide_banner', '-i', file, '-t', '0', '-f', 'null', 'probe.null']); } catch {}
   const text = logs.join('\n');
   const a = text.match(/Stream #\d+:\d+(?:\[[^\]]*\])?(?:\([^)]*\))?: Audio: (\w+)/);
   const v = text.match(/Stream #\d+:\d+(?:\[[^\]]*\])?(?:\([^)]*\))?: Video: (\w+)/);
@@ -57,6 +67,9 @@ function tagArgs(meta) {
   if (meta.title) a.push('-metadata', `title=${meta.title}`);
   if (meta.artist) a.push('-metadata', `artist=${meta.artist}`);
   if (meta.comment) a.push('-metadata', `comment=${meta.comment}`);
+  if (meta.date) a.push('-metadata', `date=${meta.date}`);
+  if (meta.bpm) a.push('-metadata', `TBPM=${Math.round(meta.bpm)}`, '-metadata', `bpm=${Math.round(meta.bpm)}`);
+  if (meta.key) a.push('-metadata', `TKEY=${meta.key}`, '-metadata', `initialkey=${meta.key}`);
   return a;
 }
 
@@ -65,7 +78,9 @@ function tagArgs(meta) {
  * format: 'original' (stream copy, best quality) | 'wav' | 'flac' | 'mp3'
  * Conversions are always 44.1 kHz / 16-bit; MP3 is 320 kbps CBR.
  */
-export function makeAudio(input, { format = 'original', meta = {}, cover = null, inExt = 'bin', progress } = {}) {
+const trimIn = t => t ? [...(t.ss > 0 ? ['-ss', String(t.ss)] : []), ...(t.to ? ['-to', String(t.to)] : [])] : [];
+
+export function makeAudio(input, { format = 'original', meta = {}, cover = null, inExt = 'bin', progress, trim = null } = {}) {
   return exclusive(async () => {
     const ff = await load();
     const inName = 'in.' + inExt;
@@ -88,7 +103,7 @@ export function makeAudio(input, { format = 'original', meta = {}, cover = null,
 
       const outName = 'out.' + ext;
       const canCover = cover && ['mp3', 'flac', 'm4a'].includes(ext);
-      const base = ['-hide_banner', '-y', '-i', inName];
+      const base = ['-hide_banner', '-y', ...trimIn(trim), '-i', inName];
       const resample = format === 'original' ? [] : ['-af', 'aresample=44100:resampler=swr:filter_size=64:dither_method=triangular'];
       const tags = tagArgs(meta);
       if (canCover) {
@@ -115,7 +130,7 @@ export function makeAudio(input, { format = 'original', meta = {}, cover = null,
 }
 
 /** Combine a video-only and an audio-only stream without re-encoding. */
-export function mux(video, audio, { ext, meta = {}, vExt = 'mp4', aExt = 'm4a', progress } = {}) {
+export function mux(video, audio, { ext, meta = {}, vExt = 'mp4', aExt = 'm4a', progress, trim = null, trimA = trim } = {}) {
   return exclusive(async () => {
     const ff = await load();
     await ff.writeFile('v.' + vExt, video);
@@ -123,7 +138,7 @@ export function mux(video, audio, { ext, meta = {}, vExt = 'mp4', aExt = 'm4a', 
     onProgress = progress;
     const out = 'o.' + ext;
     try {
-      await exec(ff, ['-hide_banner', '-y', '-i', 'v.' + vExt, '-i', 'a.' + aExt, '-map', '0:v:0', '-map', '1:a:0', '-c', 'copy',
+      await exec(ff, ['-hide_banner', '-y', ...trimIn(trim), '-i', 'v.' + vExt, ...trimIn(trimA), '-i', 'a.' + aExt, '-map', '0:v:0', '-map', '1:a:0', '-c', 'copy',
         ...(ext === 'mp4' ? ['-movflags', '+faststart'] : []), ...tagArgs(meta), out]);
       const data = await ff.readFile(out);
       return { data, ext };
@@ -135,3 +150,51 @@ export function mux(video, audio, { ext, meta = {}, vExt = 'mp4', aExt = 'm4a', 
 }
 
 export const FF_LIMIT = 1.6 * 1024 ** 3; // WebAssembly memory ceiling (~2 GB) minus headroom
+
+/** Cut a single file without re-encoding (video cuts land on the nearest keyframe). */
+export function cut(input, { inExt, ext = inExt, trim, meta = {}, progress } = {}) {
+  return exclusive(async () => {
+    const ff = await load();
+    const i = 'c.' + inExt, o = 'co.' + ext;
+    await ff.writeFile(i, input);
+    onProgress = progress;
+    try {
+      await exec(ff, ['-hide_banner', '-y', ...trimIn(trim), '-i', i, '-map', '0', '-c', 'copy', ...(ext === 'mp4' ? ['-movflags', '+faststart'] : []), ...tagArgs(meta), o]);
+      return { data: await ff.readFile(o), ext };
+    } finally { onProgress = null; for (const f of [i, o]) await ff.deleteFile(f).catch(() => {}); }
+  });
+}
+
+/**
+ * Audio report: decoded mono PCM (for the JS analysers), EBU R128 loudness + true peak, and a spectrogram PNG.
+ * Only the first `maxSec` seconds are analysed.
+ */
+export function analyzeAudio(input, { inExt = 'bin', maxSec = 900 } = {}) {
+  return exclusive(async () => {
+    const ff = await load();
+    const i = 'an.' + inExt;
+    await ff.writeFile(i, input);
+    try {
+      const pr = await probe(ff, i);
+      const rateM = logs.join('\n').match(/Audio: [^\n]*?(\d{4,6}) Hz/);
+      const rate = rateM ? Number(rateM[1]) : 44100;
+      // loudness (integrated, range, true peak)
+      logs.length = 0;
+      await ff.exec(['-hide_banner', '-nostats', '-t', String(maxSec), '-i', i, '-map', '0:a:0', '-af', 'ebur128=peak=true', '-f', 'null', 'loud.null']);
+      const L = logs.join('\n');
+      const summary = L.slice(L.lastIndexOf('Summary'));
+      const num = re => { const m = summary.match(re); return m ? Number(m[1]) : null; };
+      const loud = { lufs: num(/I:\s*(-?[\d.]+) LUFS/), lra: num(/LRA:\s*(-?[\d.]+) LU/), truePeak: num(/Peak:\s*(-?[\d.]+) dBFS/) };
+      // spectrogram (with frequency/time legend)
+      // (no -map here: it conflicts with -lavfi and makes FFmpeg fail)
+      await ff.exec(['-hide_banner', '-t', String(maxSec), '-i', i, '-lavfi',
+        'showspectrumpic=s=640x220:legend=1:color=intensity:scale=log:fscale=lin:gain=1.4', '-frames:v', '1', '-update', '1', 'spec.png']);
+      let png = null; try { png = await ff.readFile('spec.png'); await ff.deleteFile('spec.png'); } catch {}
+      // mono PCM at the native rate (keeps everything up to Nyquist for the cut-off test)
+      await ff.exec(['-hide_banner', '-t', String(maxSec), '-i', i, '-map', '0:a:0', '-ac', '1', '-f', 'f32le', 'pcm.raw']);
+      const raw = await ff.readFile('pcm.raw'); await ff.deleteFile('pcm.raw').catch(() => {});
+      const pcm = new Float32Array(raw.buffer, raw.byteOffset, Math.floor(raw.byteLength / 4));
+      return { pcm, rate, codec: pr.audio, png, ...loud };
+    } finally { await ff.deleteFile(i).catch(() => {}); }
+  });
+}

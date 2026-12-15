@@ -13,6 +13,13 @@ export const DEFAULT_SETTINGS = {
   concurrency: 6,                   // parallel segment downloads for HLS
   minSizeKB: 150,                   // hide detected files smaller than this (unknown sizes always shown)
   notify: true,
+  maxParallel: 3,                   // downloads running at the same time; the rest wait in the queue
+  autoRetry: true,
+  analyze: false,                   // audio report (quality, loudness, BPM, key) on audio downloads — off until turned on
+  // feature switches (Settings → Features)
+  featYouTube: true, featPlaylists: true, featStreams: true, featFiles: true,
+  featPreview: true, featAudioCheck: false, featClip: true, featExtras: true, featTags: true, featContextMenu: true,
+  blocklist: [],                    // ['xxx.com', '*.xxx.com', 'ads*.example.*']                  // retry network failures twice
   siteFolders: [],                  // [{ host: 'vimeo.com', folder: 'Snag/Vimeo' }]
   recentFolders: []
 };
@@ -59,10 +66,12 @@ export function sanitizeFolder(f) {
     .join('/');
 }
 
-export function applyTemplate(tpl, ctx) {
+export function applyTemplate(tpl, ctx) { // tokens: {title} {artist} {track} {year} {site} {quality} {date} {time} {type}
   const d = new Date();
   const pad = n => String(n).padStart(2, '0');
+  const tags = smartTags({ title: ctx.title, author: ctx.author, year: ctx.year });
   const map = {
+    artist: ctx.artist ?? tags.artist, track: ctx.track ?? tags.title, year: tags.year,
     title: ctx.title || 'video',
     site: ctx.site || '',
     quality: ctx.quality || '',
@@ -81,4 +90,45 @@ export function hostOf(url) {
 export function folderFor(settings, site) {
   const rule = (settings.siteFolders || []).find(r => site === r.host || site.endsWith('.' + r.host));
   return rule ? rule.folder : settings.folder;
+}
+
+/* ───── smart tags: "Artist, Artist2 - Track (feat. X) [Official Video] | العنوان" → { artist, title, year } ───── */
+const NOISE = /\s*[\(\[\{](?:official\s*)?(?:music\s*)?(?:video|audio|visuali[sz]er|lyric(?:s)?(?:\s*video)?|mv|m\/v|clip(?:\s*officiel)?|hd|hq|4k|explicit|full\s*album|video\s*clip|فيديو\s*كليب|كليب|official)[^\)\]\}]*[\)\]\}]/gi;
+const DASH = /\s+[-–—]\s+/;
+const ARABIC = /[؀-ۿݐ-ݿﭐ-﷿ﹰ-﻿]/;
+const clean = s => (s || '').replace(NOISE, '').replace(/\s{2,}/g, ' ').replace(/^[\s|\-–—]+|[\s|\-–—]+$/g, '').trim();
+const cleanChannel = s => (s || '').replace(/\s*-\s*Topic$/i, '').replace(/VEVO$/i, '').replace(/\s*official$/i, '').trim();
+
+export function smartTags({ title = '', author = '', year = '' } = {}) {
+  const raw = title.replace(/\s*-\s*YouTube$/i, '');
+  const parts = raw.split(/\s+[|｜]\s+/).map(clean).filter(Boolean);
+  const main = parts.find(p => !ARABIC.test(p)) || parts[0] || clean(raw);
+  const arabic = parts.find(p => p !== main && ARABIC.test(p)) || '';
+  let artist = '', track = main;
+  if (DASH.test(main)) { const i = main.search(DASH); artist = main.slice(0, i).trim(); track = main.slice(i).replace(DASH, '').trim(); }
+  else artist = cleanChannel(author);
+  let arTrack = arabic;
+  if (arabic && DASH.test(arabic)) arTrack = arabic.slice(arabic.search(DASH)).replace(DASH, '').trim();
+  if (!main || main === arabic) { track = arTrack || track; arTrack = ''; }
+  return { artist: artist || cleanChannel(author), title: arTrack && arTrack !== track ? `${track} (${arTrack})` : track, year: String(year || '').slice(0, 4) };
+}
+
+/* ───── website blacklist ───── */
+// "xxx.com"   → xxx.com (and www.xxx.com)
+// "*.xxx.com" → xxx.com and every subdomain
+// "*" anywhere else is a wildcard: "cdn*.xxx.*"
+export function normalizeHostPattern(p) {
+  return String(p || '').trim().toLowerCase()
+    .replace(/^[a-z]+:\/\//, '').replace(/[/?#].*$/, '').replace(/:\d+$/, '').replace(/^www\./, '');
+}
+export function hostBlocked(host, patterns) {
+  host = String(host || '').toLowerCase().replace(/^www\./, '');
+  if (!host || !patterns?.length) return false;
+  return patterns.some(raw => {
+    const p = normalizeHostPattern(raw);
+    if (!p) return false;
+    if (p.startsWith('*.') && !p.slice(2).includes('*')) { const base = p.slice(2); return host === base || host.endsWith('.' + base); }
+    if (p.includes('*')) return new RegExp('^' + p.split('*').map(x => x.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*') + '$').test(host);
+    return host === p;
+  });
 }

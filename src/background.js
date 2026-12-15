@@ -1,4 +1,43 @@
-import { getSettings, saveSettings, applyTemplate, sanitizeFolder, sanitizeName, hostOf, folderFor } from './shared.js';
+import { getSettings, saveSettings, applyTemplate, sanitizeFolder, sanitizeName, hostOf, folderFor, smartTags, hostBlocked, DEFAULT_SETTINGS } from './shared.js';
+
+/* settings cache (webRequest listeners need answers synchronously) */
+let S = { ...DEFAULT_SETTINGS };
+getSettings().then(v => { S = v; syncContextMenu(); });
+chrome.storage.onChanged.addListener((ch, area) => {
+  if (area !== 'local' || !ch.settings) return;
+  const before = S;
+  S = { ...DEFAULT_SETTINGS, ...(ch.settings.newValue || {}) };
+  if (before.featContextMenu !== S.featContextMenu) syncContextMenu();
+  if (JSON.stringify(before.blocklist) !== JSON.stringify(S.blocklist) || before.featYouTube !== S.featYouTube || before.featStreams !== S.featStreams
+      || before.featFiles !== S.featFiles || before.featPlaylists !== S.featPlaylists) purgeDisallowed();
+});
+
+/* which site each tab is on — for the blacklist */
+const tabHost = new Map();
+const pageBlocked = tabId => hostBlocked(tabHost.get(tabId), S.blocklist);
+chrome.tabs.onUpdated.addListener((id, info, tab) => { if (info.url || tab.url) tabHost.set(id, hostOf(info.url || tab.url)); });
+chrome.tabs.query({}).then(ts => ts.forEach(t => t.url && tabHost.set(t.id, hostOf(t.url)))).catch(() => {});
+
+function allowedItem(i, tabId) {
+  if (pageBlocked(tabId)) return false;
+  if (i.kind === 'yt') return S.featYouTube;
+  if (i.kind === 'ytlist') return S.featYouTube && S.featPlaylists;
+  if (i.kind === 'hls' || i.kind === 'dash') return S.featStreams || (i.site === 'youtube.com' && S.featYouTube);
+  return S.featFiles;
+}
+async function purgeDisallowed() {
+  const all = await chrome.storage.session.get(null);
+  for (const k of Object.keys(all)) {
+    if (!k.startsWith('media:')) continue;
+    const tabId = Number(k.slice(6));
+    await withTab(tabId, async () => setMedia(tabId, (await getMedia(tabId)).filter(i => allowedItem(i, tabId))));
+  }
+}
+function syncContextMenu() {
+  chrome.contextMenus.removeAll(() => {
+    if (S.featContextMenu) chrome.contextMenus.create({ id: 'snag-link', title: 'Snag this link (custom name / folder)', contexts: ['link', 'video', 'audio'] });
+  });
+}
 import { isMaster, parseMaster, parseMedia, qualityLabel } from './hls.js';
 
 /* ───────────────────────── detection ───────────────────────── */
@@ -55,16 +94,22 @@ function markSeen(tabId, url) {
 chrome.webRequest.onHeadersReceived.addListener(details => {
   const { tabId, url, statusCode, responseHeaders } = details;
   if (tabId < 0 || statusCode >= 400 || !/^https?:/.test(url)) return;
+  if (!tabHost.has(tabId) && details.initiator) tabHost.set(tabId, hostOf(details.initiator));
+  if (pageBlocked(tabId)) return;
   let host = '';
   try { host = new URL(url).hostname; } catch { return; }
   if (SKIP_HOSTS.test(host)) return;
 
   const mime = (header(responseHeaders, 'content-type') || '').toLowerCase();
+  const onYouTube = /(^|\.)youtube\.com$/.test(tabHost.get(tabId) || '');
   if (/dash\+xml/.test(mime) || /\.mpd(?:$|[?#])/i.test(url)) {
+    if (!S.featStreams) return;
     if (markSeen(tabId, url)) addDashItem(tabId, url, details.timeStamp, details.frameId, [details.documentId, details.parentDocumentId].filter(Boolean));
     return;
   }
   const isHls = HLS_MIME.test(mime) || HLS_EXT.test(url);
+  if (isHls && !S.featStreams && !(onYouTube && S.featYouTube)) return;
+  if (!isHls && !S.featFiles) return;
   if (!isHls) {
     if (SKIP_MIME.test(mime) || SEGMENT_EXT.test(url)) return;
     const ext = extFromUrl(url) || (MEDIA_MIME.test(mime) ? extFromMime(mime) : null);
@@ -255,6 +300,7 @@ async function addHlsItem(tabId, url, ts = Date.now(), extra = null, docs = [], 
 
 chrome.webNavigation.onCommitted.addListener(d => {
   if (d.frameId !== 0) return;
+  tabHost.set(d.tabId, hostOf(d.url));
   thumbCache.delete(d.tabId);
   // keep anything requested after this navigation committed (events can arrive out of order)
   const keep = async () => {
@@ -326,6 +372,17 @@ async function solveYt(d) { // mutates d.video / d.audio
 }
 
 async function addYtItem(tabId, d) {
+  const item = await buildYtItem(tabId, d);
+  if (!item) return;
+  await withTab(tabId, async () => {
+    const prev = await getMedia(tabId);
+    if (prev.some(i => i.kind === 'yt' && i.videoId === item.videoId && i.hidden)) item.hidden = true;
+    const list = prev.filter(i => i.kind !== 'yt');
+    list.unshift(item); await setMedia(tabId, list);
+  });
+}
+
+async function buildYtItem(tabId, d, { forBatch = false } = {}) {
   const info = await tabInfo(tabId);
   // try each client's formats in order (like yt-dlp), keep the first that yields usable links
   const notes = d.reason ? [d.reason] : [];
@@ -339,13 +396,13 @@ async function addYtItem(tabId, d) {
     notes.push(`${c.source}: no links left after solving`);
   }
   d.reason = notes.join(' · ');
-  if (!d.video.length && !d.audio.length && d.hlsUrl) {
+  if (!d.video.length && !d.audio.length && d.hlsUrl && !forBatch) {
     // fall back to YouTube's HLS stream (up to 1080p) through the regular stream downloader
     markSeen(tabId, d.hlsUrl);
     await withTab(tabId, async () => setMedia(tabId, (await getMedia(tabId)).filter(i => i.kind !== 'yt' && i.videoId !== d.videoId)));
     await addHlsItem(tabId, d.hlsUrl, Date.now(), { title: d.title, author: d.author, thumbnail: d.thumbnail, thumbnailHi: d.thumbnailHi,
       site: 'youtube.com', videoId: d.videoId, ytVia: d.source, duration: d.duration }, d.docs || []);
-    return;
+    return null;
   }
   // best first: resolution, then fps, then bitrate. Keep at most 2 codecs per resolution.
   const video = [...d.video].sort((a, b) => (b.height - a.height) || (b.fps - a.fps) || (b.bitrate - a.bitrate))
@@ -358,16 +415,79 @@ async function addYtItem(tabId, d) {
     id: crypto.randomUUID(), tabId, kind: 'yt', videoId: d.videoId, url: d.pageUrl, pageUrl: d.pageUrl,
     title: d.title, author: d.author, site: 'youtube.com', favicon: info.favicon, thumbnail: d.thumbnail, thumbnailHi: d.thumbnailHi,
     duration: d.duration, live: d.live, video, audio, source: d.source, reason: d.reason,
+    year: (d.publishDate || '').slice(0, 4), captions: d.captions || [], description: d.description || '',
     ext: v0 ? muxExt(v0.codecs, a0?.codecs) : 'm4a', quality: v0?.label || '',
     size: (v0?.size || 0) + (a0?.size || 0) || null, sizeApprox: false, ts: Date.now(), docs: d.docs || []
   };
+  return item;
+}
+
+/* ───── playlists / channels ───── */
+
+async function addYtListItem(tabId, d) {
+  if (!d) return withTab(tabId, async () => setMedia(tabId, (await getMedia(tabId)).filter(i => i.kind !== 'ytlist')));
+  const item = {
+    id: crypto.randomUUID(), tabId, kind: 'ytlist', listId: d.listId, listKind: d.kind, url: d.pageUrl, pageUrl: d.pageUrl,
+    title: d.title || (d.kind === 'channel' ? 'Channel uploads' : 'Playlist'), site: 'youtube.com', ts: Date.now(), count: null,
+    thumbnail: '', ext: 'mp4'
+  };
   await withTab(tabId, async () => {
-    const prev = await getMedia(tabId);
-    // YouTube re-reports the same video on in-page navigation — keep it hidden if it was already downloaded
-    if (prev.some(i => i.kind === 'yt' && i.videoId === item.videoId && i.hidden)) item.hidden = true;
-    const list = prev.filter(i => i.kind !== 'yt');
-    list.unshift(item); await setMedia(tabId, list);
+    const list = (await getMedia(tabId)).filter(i => !(i.kind === 'ytlist'));
+    list.push(item); await setMedia(tabId, list);
   });
+}
+
+async function loadList(item) {
+  const r = await chrome.tabs.sendMessage(item.tabId, { type: 'yt-list-load', listId: item.listId }).catch(e => ({ error: e.message }));
+  if (!r || r.error) throw new Error(r?.error === 'Could not establish connection. Receiving end does not exist.' ? 'Reload the YouTube tab and try again' : (r?.error || 'Could not read the list'));
+  return r;
+}
+
+// one queued job per video; each fetches its stream links when its turn comes
+async function startBatch(item, opts) {
+  const s = await getSettings();
+  const list = await loadList(item);
+  if (!list.videos.length) throw new Error('This list has no playable videos');
+  const mode = opts.mode || s.defaultMode;
+  const audioFormat = opts.audioFormat || s.audioFormat;
+  let target = opts.target || s.target, saveAs = false;
+  if (target === 'ask') target = 'downloads';               // one Save dialog per video would be unbearable
+  const listTitle = sanitizeName(list.title || item.title);
+  const folder = sanitizeFolder(opts.folder ?? ((folderFor(s, 'youtube.com') ? folderFor(s, 'youtube.com') + '/' : '') + listTitle));
+  const jobs = await loadJobs();
+  const created = [];
+  list.videos.forEach((v, i) => {
+    const tags = s.featTags ? smartTags({ title: v.title, author: v.author }) : null;
+    created.push({
+      id: crypto.randomUUID(), kind: 'yt', state: 'queued', createdAt: Date.now() + i, mode, audioFormat,
+      alsoAudio: mode === 'video' && (opts.alsoAudio ?? s.alsoAudio), needsFF: true,
+      ytPending: { tabId: item.tabId, videoId: v.videoId }, batch: { id: item.listId, title: listTitle, index: i + 1, of: list.videos.length },
+      pageUrl: `https://www.youtube.com/watch?v=${v.videoId}`, title: v.title, author: v.author, site: 'youtube.com', favicon: item.favicon,
+      thumbnail: `https://i.ytimg.com/vi/${v.videoId}/mqdefault.jpg`, duration: v.duration, tags,
+      quality: '', ext: mode === 'audio' ? (audioFormat === 'original' ? 'm4a' : audioFormat) : 'mp4',
+      name: sanitizeName(applyTemplate(s.nameTemplate, { title: v.title, author: v.author, site: 'youtube.com', quality: '', ext: '' })),
+      folder, target, saveAs, received: 0, total: null, totalApprox: true, downloadId: null, error: null,
+      retry: null, subs: null, saveDescription: false
+    });
+  });
+  jobs.unshift(...created.reverse());
+  persistJobs(true);
+  if (target === 'downloads') rememberFolder(folder);
+  schedule();
+  return { batch: created.length, title: listTitle };
+}
+
+async function resolveYtPending(job) {
+  const { tabId, videoId } = job.ytPending;
+  const d = await chrome.tabs.sendMessage(tabId, { type: 'yt-resolve', videoId }).catch(() => ({ error: 'The YouTube tab was closed — reopen it and press Retry' }));
+  if (!d || d.error) throw new Error(d?.error || 'No answer from the YouTube tab');
+  const item = await buildYtItem(tabId, { ...d, docs: [] }, { forBatch: true });
+  const sel = ytSelect(item, job.mode, {}, job.audioFormat);
+  const patch = { ...sel.src, quality: sel.quality, ext: sel.ext, total: sel.total, title: item.title || job.title, author: item.author || job.author,
+    duration: item.duration, tags: S.featTags ? smartTags({ title: item.title, author: item.author, year: item.year }) : null, thumbnail: item.thumbnailHi || item.thumbnail,
+    ytPending: null, retry: { item, opts: { mode: job.mode, audioFormat: job.audioFormat, alsoAudio: job.alsoAudio, folder: job.folder, target: job.target } } };
+  Object.assign(job, patch);
+  await updateJob(job.id, patch, true);
 }
 
 /* ───────────────────────── file naming ───────────────────────── */
@@ -471,7 +591,19 @@ function muxExt(vc, ac) {
 }
 const bestAudio = list => [...(list || [])].sort((a, b) => (b.isDefault - a.isDefault) || (a.drc - b.drc) || (b.bitrate - a.bitrate))[0];
 
+function ytSelect(item, mode, opts, audioFormat) {
+  const a = item.audio.find(x => x.itag === opts.audioItag) || bestAudio(item.audio);
+  const v = mode === 'video' ? (item.video.find(x => x.itag === opts.videoItag) || item.video[0]) : null;
+  if (!a && !v) throw new Error(item.reason ? 'YouTube: ' + item.reason.split(' · ')[0] : 'No downloadable streams for this video');
+  const src = { videoUrl: v?.url || null, videoSize: v?.size || null, videoCodecs: v?.codecs || '',
+                audioUrl: a?.url || null, audioSize: a?.size || null, audioCodecs: a?.codecs || '' };
+  return { src, quality: v ? v.label : `${Math.round((a?.bitrate || 0) / 1000)} kbps audio`,
+           ext: v ? muxExt(v.codecs, a?.codecs) : (audioExtFor(audioFormat, a?.codecs) || 'm4a'),
+           total: (src.videoSize || 0) + (src.audioSize || 0) || null };
+}
+
 async function startDownload(item, opts) {
+  if (item.kind === 'ytlist') return startBatch(item, opts);
   const s = await getSettings();
   const mode = opts.mode || (item.isAudio ? 'audio' : s.defaultMode);
   const audioFormat = opts.audioFormat || s.audioFormat;
@@ -480,14 +612,7 @@ async function startDownload(item, opts) {
   let src = {}, quality = '', ext, total = null, totalApprox = false;
 
   if (item.kind === 'yt') {
-    const a = item.audio.find(x => x.itag === opts.audioItag) || bestAudio(item.audio);
-    const v = mode === 'video' ? (item.video.find(x => x.itag === opts.videoItag) || item.video[0]) : null;
-    if (!a && !v) throw new Error('No downloadable streams for this video');
-    src = { videoUrl: v?.url || null, videoSize: v?.size || null, videoCodecs: v?.codecs || '',
-            audioUrl: a?.url || null, audioSize: a?.size || null, audioCodecs: a?.codecs || '' };
-    quality = v ? `${v.label}` : `${Math.round((a?.bitrate || 0) / 1000)} kbps audio`;
-    ext = v ? muxExt(v.codecs, a?.codecs) : (audioExtFor(audioFormat, a?.codecs) || 'm4a');
-    total = (src.videoSize || 0) + (src.audioSize || 0) || null;
+    ({ src, quality, ext, total } = ytSelect(item, mode, opts, audioFormat));
   } else if (item.kind === 'dash') {
     const a = item.audio.find(x => x.id === opts.audioRep) || item.audio[0];
     const v = mode === 'video' ? (item.video.find(x => x.id === opts.videoRep) || item.video[0]) : null;
@@ -512,16 +637,22 @@ async function startDownload(item, opts) {
     total = item.size;
   }
 
-  const name = opts.filename || applyTemplate(s.nameTemplate, { title: item.title, site: item.site, quality, ext });
+  const name = opts.filename || applyTemplate(s.nameTemplate, { title: item.title, author: item.author, year: item.year, site: item.site, quality, ext,
+    artist: opts.tags?.artist, track: opts.tags?.title });
   let target = opts.target || s.target, saveAs = !!opts.saveAs;
   if (target === 'ask') { target = 'downloads'; saveAs = true; }
   const folder = opts.folder ?? folderFor(s, item.site || '');
   // FFmpeg is needed for YouTube (separate audio/video), audio extraction/conversion, or the extra audio copy
-  const needsFF = item.kind === 'yt' || item.kind === 'dash' || mode === 'audio' && (audioFormat !== 'original' || !item.isAudio) || alsoAudio
+  const needsFF = (s.featClip && !!opts.trim) || item.kind === 'yt' || item.kind === 'dash' || mode === 'audio' && (audioFormat !== 'original' || !item.isAudio) || alsoAudio
     || (item.kind === 'hls' && !!src.audioUrl);
   const job = {
     id: crypto.randomUUID(), kind: item.kind, state: 'queued', createdAt: Date.now(), ...src,
     srcExt: item.ext, isAudio: !!item.isAudio, mode, audioFormat, alsoAudio, needsFF,
+    tags: s.featTags ? { ...smartTags({ title: item.title, author: item.author, year: item.year }), ...(opts.tags || {}) } : null,
+    duration: item.duration || 0,
+    trim: s.featClip ? (opts.trim || null) : null, subs: s.featExtras ? (opts.subs || null) : null,
+    saveDescription: s.featExtras && !!opts.saveDescription && !!item.description,
+    description: s.featExtras && opts.saveDescription ? (item.description || '') : '',
     pageUrl: item.pageUrl, title: item.title, author: item.author || '', site: item.site, favicon: item.favicon,
     thumbnail: item.thumbnailHi || item.thumbnail || '', quality, ext,
     name: sanitizeName(name), folder: sanitizeFolder(folder), target, saveAs,
@@ -531,16 +662,83 @@ async function startDownload(item, opts) {
   const jobs = await loadJobs();
   jobs.unshift(job); persistJobs(true);
   if (target === 'downloads') rememberFolder(job.folder);
+  schedule();
+  return job;
+}
 
-  if (item.kind === 'file' && !needsFF && target !== 'disk') {
+/* ───────────────────────── subtitles + description ───────────────────────── */
+
+const srtTime = ms => { const h = Math.floor(ms / 3600000), m = Math.floor(ms / 60000) % 60, s = Math.floor(ms / 1000) % 60, x = Math.floor(ms % 1000);
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')},${String(x).padStart(3, '0')}`; };
+
+// YouTube timedtext json3 → SRT
+function json3ToSrt(j) {
+  const cues = (j.events || []).filter(e => e.segs && e.segs.some(s => s.utf8?.trim()));
+  return cues.map((e, i) => {
+    const start = e.tStartMs || 0, end = start + (e.dDurationMs || 2000);
+    return `${i + 1}\n${srtTime(start)} --> ${srtTime(end)}\n${e.segs.map(s => s.utf8).join('').trim()}\n`;
+  }).join('\n');
+}
+
+async function saveText(job, text, suffix, ext) {
+  // .srt has no MIME type Chrome maps to its extension — text/plain would make Chrome rename it to .txt
+  const mime = ext === 'srt' ? 'application/x-subrip' : 'text/plain';
+  const url = `data:${mime};charset=utf-8,` + encodeURIComponent('\ufeff' + text);
+  await snagDownload({ url, filename: buildPath(job.target === 'downloads' ? job.folder : '', job.name + suffix, ext), conflictAction: 'uniquify' });
+}
+
+async function saveSidecars(job) {
+  const notes = [];
+  for (const t of job.subs || []) {
+    try {
+      const u = new URL(t.url); u.searchParams.set('fmt', 'json3');
+      const r = await fetch(u.href, { credentials: 'include' });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const txt = await r.text();
+      if (!txt.trim()) throw new Error('empty — YouTube may require a sign-in token for captions');
+      await saveText(job, json3ToSrt(JSON.parse(txt)), `.${t.lang}${t.auto ? '.auto' : ''}`, 'srt');
+    } catch (e) { notes.push(`${t.lang} subtitles: ${e.message}`); }
+  }
+  if (job.saveDescription && job.description) {
+    const head = [job.title, job.author, job.pageUrl].filter(Boolean).join('\n');
+    await saveText(job, `${head}\n\n${job.description}`, ' (description)', 'txt');
+  }
+  if (notes.length) await updateJob(job.id, { note: notes.join(' · ') }, true);
+}
+
+/* ───────────────────────── queue ───────────────────────── */
+// New jobs start "queued"; schedule() launches them while fewer than settings.maxParallel are running.
+let scheduling = Promise.resolve();
+function schedule() {
+  scheduling = scheduling.then(async () => {
+    const s = await getSettings();
+    const jobs = await loadJobs();
+    let running = jobs.filter(j => j.state === 'downloading' || j.state === 'starting').length;
+    // oldest first (the list is newest-first)
+    for (const j of [...jobs].reverse()) {
+      if (running >= Math.max(1, s.maxParallel | 0 || 3)) break;
+      if (j.state !== 'queued' || (j.notBefore && j.notBefore > Date.now())) continue;
+      j.state = 'starting'; persistJobs(true); running++;
+      launch(j).catch(e => finishJob(j, { state: 'error', error: e.message }));
+    }
+  }).catch(e => console.warn('schedule', e));
+  return scheduling;
+}
+
+async function launch(job) {
+  const s = await getSettings();
+  if (job.ytPending) await resolveYtPending(job);              // playlist items get fresh stream links just in time
+  await updateJob(job.id, { received: 0, error: null, segDone: 0, phase: '', startedAt: Date.now() }, true);
+  if (job.kind === 'file' && !job.needsFF && job.target !== 'disk') {
     await startBrowserDownload(job);
   } else {
     await ensureOffscreen();
-    await updateJob(job.id, { state: 'downloading', startedAt: Date.now() }, true);
-    toOffscreen({ type: 'job-start', job, settings: s });
+    await updateJob(job.id, { state: 'downloading' }, true);
+    toOffscreen({ type: 'job-start', job: (await loadJobs()).find(j => j.id === job.id) || job, settings: s });
   }
-  return job;
 }
+
+const RETRYABLE = /network|failed to fetch|HTTP 5\d\d|HTTP 429|timed out|NETWORK_|SERVER_|Interrupted|Short read|connection|ERR_/i;
 
 async function startBrowserDownload(job) {
   {
@@ -588,9 +786,20 @@ chrome.downloads.onChanged.addListener(async delta => {
 });
 
 async function finishJob(job, patch) {
-  await updateJob(job.id, { ...patch, finishedAt: Date.now() }, true);
-  removeRefererRules(job.id);
   const s = await getSettings();
+  removeRefererRules(job.id);
+  // automatic retry for flaky-network failures (twice, with a growing pause)
+  const tries = job.attempts || 0;
+  if (patch.state === 'error' && s.autoRetry && tries < 2 && RETRYABLE.test(patch.error || '')) {
+    const wait = 4000 * (tries + 1);
+    await updateJob(job.id, { state: 'queued', attempts: tries + 1, downloadId: null, notBefore: Date.now() + wait,
+      note: `Retrying (${tries + 1}/2) after: ${patch.error}` }, true);
+    setTimeout(schedule, wait + 50);
+    return;
+  }
+  await updateJob(job.id, { ...patch, finishedAt: Date.now() }, true);
+  schedule();
+  if (patch.state === 'done' && (job.subs || job.saveDescription)) saveSidecars(job).catch(e => updateJob(job.id, { note: 'Extras failed: ' + e.message }, true));
   if (s.notify && (patch.state === 'done' || patch.state === 'error')) {
     chrome.notifications.create('job-' + job.id, {
       type: 'basic', iconUrl: 'icons/icon128.png',
@@ -618,6 +827,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       case 'cancel': {
         const job = (await loadJobs()).find(j => j.id === msg.jobId);
         if (!job) return;
+        if (job.state === 'queued') { await updateJob(job.id, { state: 'cancelled', finishedAt: Date.now() }, true); schedule(); return true; }
         if (job.kind === 'file' && job.downloadId != null) chrome.downloads.cancel(job.downloadId).catch(() => {});
         else { toOffscreen({ type: 'hls-cancel', jobId: job.id }); await finishJob(job, { state: 'cancelled' }); }
         return true;
@@ -633,15 +843,18 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       case 'stopLive': toOffscreen({ type: 'hls-stop', jobId: msg.jobId }); return true;
       case 'retry': {
         const job = (await loadJobs()).find(j => j.id === msg.jobId);
+        if (job?.ytPending) { await updateJob(job.id, { state: 'queued', error: null, attempts: 0, notBefore: 0 }, true); schedule(); return job; }
         if (!job?.retry) return;
         return startDownload(job.retry.item, { ...job.retry.opts, filename: job.name, folder: job.folder });
       }
       case 'clearHistory': {
         const jobs = await loadJobs();
-        jobsCache = jobs.filter(j => ['queued', 'downloading', 'paused'].includes(j.state));
+        chrome.storage.local.remove(jobs.filter(j => !['queued', 'downloading', 'paused', 'starting'].includes(j.state)).map(j => 'spec:' + j.id));
+        jobsCache = jobs.filter(j => ['queued', 'downloading', 'paused', 'starting'].includes(j.state));
         persistJobs(true); return true;
       }
       case 'removeJob': {
+        chrome.storage.local.remove('spec:' + msg.jobId);
         const jobs = await loadJobs();
         jobsCache = jobs.filter(j => j.id !== msg.jobId);
         persistJobs(true); return true;
@@ -687,7 +900,20 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
         if (job) await finishJob(job, { state: msg.cancelled ? 'cancelled' : 'error', error: msg.cancelled ? null : msg.error });
         return true;
       }
-      case 'yt-info': if (sender.tab) await addYtItem(sender.tab.id, { ...msg.data, docs: sender.documentId ? [sender.documentId] : [] }); return true;
+      case 'analysis': {
+        await updateJob(msg.jobId, { analysis: msg.summary }, true);
+        if (msg.spectrogram) await chrome.storage.local.set({ ['spec:' + msg.jobId]: msg.spectrogram });
+        return true;
+      }
+      case 'analyze-item': {
+        if (!S.featAudioCheck) return { ok: false, error: 'Audio check is turned off in Settings → Features' };
+        await ensureOffscreen();
+        return chrome.runtime.sendMessage({ target: 'offscreen', type: 'analyze-item', item: msg.item, choice: msg.choice });
+      }
+      case 'yt-list-available':
+        if (sender.tab && (!msg.data || (S.featYouTube && S.featPlaylists && !pageBlocked(sender.tab.id)))) await addYtListItem(sender.tab.id, msg.data);
+        return true;
+      case 'yt-info': if (sender.tab && S.featYouTube && !pageBlocked(sender.tab.id)) await addYtItem(sender.tab.id, { ...msg.data, docs: sender.documentId ? [sender.documentId] : [] }); return true;
       case 'yt-refresh': if (msg.tabId) chrome.tabs.sendMessage(msg.tabId, { type: 'yt-refresh' }).catch(() => {}); return true;
       case 'openSidePanel':
         await chrome.sidePanel.open({ windowId: msg.windowId });
@@ -699,16 +925,32 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
 
 /* ───────────────────────── misc ───────────────────────── */
 
-chrome.runtime.onInstalled.addListener(async () => {
-  chrome.contextMenus.create({ id: 'snag-link', title: 'Snag this link (custom name / folder)', contexts: ['link', 'video', 'audio'] });
-  // mark interrupted HLS jobs from a previous session
+// After Chrome restarts: let Chrome resume its own downloads, restart ours from the queue.
+async function recoverJobs() {
   const jobs = await loadJobs();
-  jobs.forEach(j => { if (j.kind === 'hls' && ['downloading', 'paused', 'queued'].includes(j.state)) { j.state = 'error'; j.error = 'Browser restarted'; } });
+  for (const j of jobs) {
+    if (!['downloading', 'paused', 'starting'].includes(j.state)) continue;
+    if (j.kind === 'file' && !j.needsFF && j.downloadId != null) {
+      const [d] = await chrome.downloads.search({ id: j.downloadId }).catch(() => []);
+      if (d?.state === 'in_progress') continue;
+      if (d?.state === 'interrupted' && d.canResume) { await chrome.downloads.resume(j.downloadId).catch(() => {}); continue; }
+      if (d?.state === 'complete') { j.state = 'done'; continue; }
+    }
+    Object.assign(j, { state: 'queued', downloadId: null, note: 'Restarted after Chrome was closed' });
+  }
   persistJobs(true);
+  schedule();
+}
+chrome.runtime.onStartup.addListener(recoverJobs);
+
+chrome.runtime.onInstalled.addListener(async () => {
+  syncContextMenu();
+  await recoverJobs();
 });
 
 chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   const url = info.srcUrl || info.linkUrl;
+  if (pageBlocked(tab.id)) return;
   if (!url) return;
   const ext = extFromUrl(url) || (info.mediaType === 'audio' ? 'mp3' : info.mediaType === 'video' ? 'mp4' : null);
   if (!ext && !HLS_EXT.test(url)) return;

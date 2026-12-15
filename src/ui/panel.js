@@ -1,4 +1,4 @@
-import { getSettings, saveSettings, formatBytes, formatDuration, applyTemplate, sanitizeFolder, folderFor } from '../shared.js';
+import { getSettings, saveSettings, formatBytes, formatDuration, applyTemplate, sanitizeFolder, folderFor, smartTags, normalizeHostPattern, hostBlocked } from '../shared.js';
 import { getDirHandle, setDirHandle, clearDirHandle, dirPermission } from '../fsdir.js';
 import { openPreview, stopPreview } from './preview.js';
 
@@ -8,7 +8,7 @@ const send = msg => chrome.runtime.sendMessage(msg);
 const mode = new URLSearchParams(location.search).get('mode') || 'popup';
 document.body.classList.add('mode-' + mode);
 
-let settings, tabId, windowId, media = [], jobs = [], dirHandle = null;
+let settings, tabId, windowId, media = [], jobs = [], dirHandle = null, currentUrl = '';
 let showDownloaded = false;
 const live = new Map(); // downloadId -> {bytes, t, speed}
 
@@ -40,7 +40,7 @@ async function currentTab() {
 async function loadMedia() {
   const t = await currentTab();
   if (!t) return;
-  tabId = t.id; windowId = t.windowId;
+  tabId = t.id; windowId = t.windowId; currentUrl = t.url || '';
   $('#page-title').textContent = t.title || t.url || '';
   $('#page-fav').src = t.favIconUrl || '../icons/icon16.png';
   media = (await send({ type: 'getMedia', tabId })) || [];
@@ -63,7 +63,33 @@ const FMT_NOTE = {
   flac: '16-bit, 44.1 kHz, lossless and smaller than WAV.'
 };
 
+const parseTime = v => {
+  v = String(v || '').trim(); if (!v) return null;
+  const p = v.split(':').map(Number); if (p.some(isNaN)) return null;
+  return p.reduce((a, x) => a * 60 + x, 0);
+};
+const fmtTime = t => t == null ? '' : formatDuration(t) || '0:00';
+
+function renderReport(box, r, spectrogram) {
+  const n = (v, unit, dp = 1) => v == null || !isFinite(v) ? '—' : `${Number(v).toFixed(dp)}${unit}`;
+  box.innerHTML = `
+    <p class="verdict ${r.verdict?.level || ''}"></p>
+    ${spectrogram ? `<img alt="Spectrogram: frequency over time">` : ''}
+    <div class="stats">
+      <div class="stat"><b>${r.cutoffHz ? (r.cutoffHz / 1000).toFixed(1) + ' kHz' : '—'}</b><small>real bandwidth</small></div>
+      <div class="stat"><b>${n(r.lufs, ' LUFS')}</b><small>loudness</small></div>
+      <div class="stat"><b>${n(r.truePeak, ' dB')}</b><small>true peak</small></div>
+      <div class="stat"><b>${r.bpm ? Math.round(r.bpm) : '—'}</b><small>BPM</small></div>
+      <div class="stat"><b>${escapeHtml(r.key || '—')}</b><small>key${r.camelot ? ' · ' + r.camelot : ''}</small></div>
+      <div class="stat"><b>${n(r.lra, ' LU')}</b><small>loudness range</small></div>
+    </div>
+    <p class="pv-status">${escapeHtml([r.codec, r.sampleRate ? (r.sampleRate / 1000).toFixed(1) + ' kHz' : ''].filter(Boolean).join(', '))}. Spotify and Apple Music play at about −14 LUFS; true peak should stay under −1 dB.</p>`;
+  box.querySelector('.verdict').textContent = r.verdict?.label || '';
+  if (spectrogram) box.querySelector('img').src = spectrogram;
+}
+
 function sourceLabel(m) {
+  if (m.kind === 'ytlist') return m.listKind === 'channel' ? 'Channel' : 'Playlist';
   if (m.kind === 'yt') return 'YouTube';
   if (m.live) return 'Live';
   if (m.kind === 'hls' || m.kind === 'dash') return 'Stream';
@@ -74,7 +100,10 @@ function sourceLabel(m) {
 function choices(m) {
   const out = [];
   const best = i => i === 0 ? 'best' : '';
-  if (m.kind === 'yt') {
+  if (m.kind === 'ytlist') {
+    out.push({ value: 'lv', mode: 'video', main: 'Best quality', sub: 'every video', size: null });
+    out.push({ value: 'la', mode: 'audio', main: 'Best audio', sub: 'every video', size: null });
+  } else if (m.kind === 'yt') {
     const a0 = m.audio[0];
     m.video.forEach(v => out.push({ value: 'v:' + v.itag, mode: 'video', videoItag: v.itag, audioItag: a0?.itag,
       main: v.label + (v.hdr ? ' HDR' : ''), sub: v.codec, size: (v.size || 0) + (a0?.size || 0) || null }));
@@ -145,9 +174,11 @@ function renderMedia() {
   const list = $('#media-list');
   const items = visibleMedia();
   $('#media-empty').hidden = items.length > 0;
+  const curHost = (() => { try { return new URL(currentUrl).hostname; } catch { return ''; } })();
+  const blocked = hostBlocked(curHost, settings.blocklist);
   const nHidden = media.filter(m => m.hidden).length;
-  $('#media-empty .empty-title b').textContent = nHidden ? 'All caught up' : 'Nothing playing yet';
-  $('#media-empty .muted').textContent = nHidden
+  $('#media-empty .empty-title b').textContent = blocked ? 'This site is blocked' : nHidden ? 'All caught up' : 'Nothing playing yet';
+  $('#media-empty .muted').textContent = blocked ? 'You blocked it in Settings → Blocked websites, so Snag ignores it.' : nHidden
     ? 'Everything from this page is in Downloads. Play something else to grab more.'
     : 'Start the video or song on this page — it shows up here as soon as it streams.';
   $('#btn-shown').hidden = !nHidden;
@@ -194,10 +225,34 @@ function paintCard(card, m) {
 
   const st = stateOf(m), ch = currentChoice(m);
   const audio = st.mode === 'audio';
-  $('.go-label', card).textContent = m.live ? 'Record live' : audio ? `Download ${FMT_SHORT[st.fmt]}` : 'Download video';
+  const isList = m.kind === 'ytlist';
+  $('.go-label', card).textContent = isList ? (audio ? `Download all as ${FMT_SHORT[st.fmt]}` : 'Download all videos')
+    : m.live ? 'Record live' : audio ? `Download ${FMT_SHORT[st.fmt]}` : 'Download video';
   $('.go-q', card).textContent = audio ? (st.fmt === 'original' ? ch.main : '') : ch.main;
   const est = audio ? audioSize(m, ch, st.fmt) : { size: ch.size, approx: !!ch.approx };
-  $('.go-size', card).textContent = m.live ? '' : est.size ? formatBytes(est.size, { approx: est.approx }) : 'size unknown';
+  $('.go-size', card).textContent = m.live || isList ? '' : est.size ? formatBytes(est.size, { approx: est.approx }) : 'size unknown';
+  if (isList) $('.go-q', card).textContent = '';
+  const clipTxt = st.trim ? `${fmtTime(st.trim.start)}–${st.trim.end != null ? fmtTime(st.trim.end) : 'end'}` : '';
+  if (clipTxt && !isList) { $('.go-q', card).textContent = 'clip ' + clipTxt; $('.go-size', card).textContent = ''; }
+  $('.clip-note', card).textContent = clipTxt;
+  $('.clip', card).hidden = isList || m.live || !settings.featClip;
+  const hasExtras = settings.featExtras && m.kind === 'yt' && (m.captions?.length || m.description);
+  $('.extras', card).hidden = !hasExtras;
+  if (hasExtras && !$('.subs', card).dataset.init) {
+    $('.subs', card).dataset.init = '1';
+    (m.captions || []).forEach((c, i) => $('.subs', card).add(new Option(`${c.name}${c.auto ? ' (auto-generated)' : ''}`, String(i))));
+    $('.desc', card).hidden = !m.description;
+  }
+  $('.check', card).hidden = isList || m.live || !settings.featAudioCheck;
+  $('.tag-row', card).hidden = isList || !settings.featTags;
+  $('.fname', card).closest('.field').hidden = isList;
+  $('.thumb', card).disabled = isList || !settings.featPreview;
+  card.classList.toggle('no-preview', isList || !settings.featPreview);
+  if (isList) $('.by', card).textContent = m.count ? `${m.count} videos` : (m.listKind === 'channel' ? 'All uploads from this channel' : 'Every video in this playlist');
+  if (!st.tagsEdited) {
+    const t = smartTags({ title: m.title, author: m.author, year: m.year });
+    $('.tag-artist', card).value = t.artist; $('.tag-title', card).value = t.title;
+  }
 
   // sheet
   const cs = choices(m);
@@ -236,7 +291,7 @@ function paintCard(card, m) {
   if (!target.dataset.init) {
     target.dataset.init = '1';
     target.value = settings.target === 'disk' && !dirHandle ? 'downloads' : settings.target;
-    $('.folder', card).value = folderFor(settings, m.site || '');
+    $('.folder', card).value = m.kind === 'ytlist' ? [folderFor(settings, 'youtube.com'), sanitizeFolder(m.title)].filter(Boolean).join('/') : folderFor(settings, m.site || '');
   }
   target.options[1].disabled = !dirHandle;
   syncFolderLabel(card);
@@ -271,6 +326,33 @@ function wireMediaCard(card) {
   });
   $('.also input', card).onchange = e => { const m = item(); if (m) { stateOf(m).also = e.target.checked; repaint(); } };
   $('.fname', card).oninput = () => { const m = item(); if (m) stateOf(m).nameEdited = true; };
+  for (const sel of ['.tag-artist', '.tag-title']) $(sel, card).oninput = () => { const m = item(); if (m) stateOf(m).tagsEdited = true; };
+  const setClip = () => {
+    const m = item(); if (!m) return;
+    const a = parseTime($('.t-start', card).value), b = parseTime($('.t-end', card).value);
+    stateOf(m).trim = a == null && b == null ? null : { start: a || 0, end: b };
+    if (stateOf(m).trim && b != null && b <= (a || 0)) { stateOf(m).trim = null; toast('The end has to be after the start'); }
+    repaint();
+  };
+  $('.t-start', card).onchange = setClip; $('.t-end', card).onchange = setClip;
+  const fromPreview = which => {
+    const el = $('.preview video, .preview audio', card);
+    if (!el) return toast('Open the preview first (click the thumbnail)');
+    // HLS / DASH previews are short samples from the start, so their clock matches the real timeline
+    $(which, card).value = fmtTime(Math.floor(el.currentTime));
+    setClip();
+  };
+  $('.set-start', card).onclick = e => { e.preventDefault(); fromPreview('.t-start'); };
+  $('.set-end', card).onclick = e => { e.preventDefault(); fromPreview('.t-end'); };
+  $('.clip-clear', card).onclick = () => { $('.t-start', card).value = ''; $('.t-end', card).value = ''; setClip(); };
+  $('.check', card).onclick = async () => {
+    const m = item(); if (!m) return;
+    const box = $('.report', card);
+    box.hidden = false; box.innerHTML = '<p class="pv-status">Downloading the audio and checking it…</p>';
+    const r = await send({ type: 'analyze-item', item: m, choice: currentChoice(m) });
+    if (!r?.ok) { box.innerHTML = '<p class="pv-status"></p>'; box.firstChild.textContent = 'Couldn’t check this audio: ' + (r?.error || 'no answer'); return; }
+    renderReport(box, r.report, r.report.spectrogram);
+  };
   $('.target', card).onchange = () => syncFolderLabel(card);
   $('.copy', card).onclick = async () => { await navigator.clipboard.writeText(item().url); toast('Link copied'); };
   $('.hide', card).onclick = async () => { await send({ type: 'hideMedia', tabId, id: item().id }); };
@@ -289,6 +371,10 @@ function wireMediaCard(card) {
     const opts = {
       mode: ch.mode, videoItag: ch.videoItag, audioItag: ch.audioItag, variantUrl: ch.variantUrl, audioOnlyUrl: ch.audioOnlyUrl,
       videoRep: ch.videoRep, audioRep: ch.audioRep, audioFormat: st.fmt, alsoAudio: ch.mode === 'video' && st.also,
+      trim: st.trim || undefined,
+      tags: settings.featTags ? { artist: $('.tag-artist', card).value.trim(), title: $('.tag-title', card).value.trim() } : undefined,
+      subs: $('.subs', card).value !== '' && m.captions ? [m.captions[Number($('.subs', card).value)]] : undefined,
+      saveDescription: !$('.extras', card).hidden && $('.desc input', card).checked,
       ...(st.nameEdited || custom ? { filename: $('.fname', card).value.trim() } : {}),
       ...(custom ? { folder: sanitizeFolder($('.folder', card).value), target: $('.target', card).value } : {})
     };
@@ -299,7 +385,7 @@ function wireMediaCard(card) {
     toggleSheet(card, false);
     if (!showDownloaded) card.classList.add('leaving');
     await send({ type: 'hideMedia', tabId, id: m.id });
-    toast(ch.mode === 'audio' ? 'Audio is downloading — see Downloads' : 'Video is downloading — see Downloads');
+    toast(job?.batch ? `${job.batch} downloads queued — see Downloads` : ch.mode === 'audio' ? 'Audio is downloading — see Downloads' : 'Video is downloading — see Downloads');
   };
 }
 
@@ -331,8 +417,8 @@ $$('#job-filter button').forEach(b => b.onclick = () => {
 });
 $('#btn-clear-hist').onclick = () => send({ type: 'clearHistory' });
 
-const ACTIVE = new Set(['queued', 'downloading', 'paused']);
-const STATE_LABEL = { queued: 'Waiting', downloading: 'Downloading', paused: 'Paused', done: 'Saved', error: 'Failed', cancelled: 'Cancelled' };
+const ACTIVE = new Set(['queued', 'downloading', 'paused', 'starting']);
+const STATE_LABEL = { starting: 'Starting', queued: 'Waiting', downloading: 'Downloading', paused: 'Paused', done: 'Saved', error: 'Failed', cancelled: 'Cancelled' };
 
 async function pollBrowserDownloads() {
   const ids = jobs.filter(j => ACTIVE.has(j.state) && j.downloadId != null && j.kind === 'file').map(j => j.downloadId);
@@ -414,6 +500,27 @@ function renderJobs() {
       : j.phase === 'saving' ? ' — saving' : j.phase === 'audio' ? ' (audio stream)' : j.phase === 'video' && j.kind === 'yt' ? ' (video stream)' : j.phase === 'live' ? ' (recording live)' : '';
     $('.j-sub', card).innerHTML = `<span class="st ${j.state}">${STATE_LABEL[j.state] || j.state}${j.state === 'downloading' ? phase : ''}</span> · ${j.state === 'done' && j.outputs?.length > 1 ? escapeHtml(j.outputs.map(o => o.split(' ')[0].toUpperCase()).join(' + ')) + ' · ' : ''}${j.quality ? escapeHtml(j.quality) + ' · ' : ''}${escapeHtml(where)}${j.error ? ' · ' + escapeHtml(j.error) : ''}${j.note ? ' · ' + escapeHtml(j.note) : ''}`;
 
+    if (j.batch) $('.j-sub', card).insertAdjacentHTML('afterbegin', `<span class="j-batch">${j.batch.index} of ${j.batch.of} · </span>`);
+    if (j.state === 'queued') $('.j-sub .st', card).textContent = j.ytPending ? 'Waiting — links fetched when it starts' : (j.notBefore > Date.now() ? 'Retrying soon' : 'Waiting for a free slot');
+    const rep = $('.j-report', card);
+    rep.hidden = !j.analysis;
+    if (j.analysis) {
+      const a = j.analysis;
+      const bits = [a.lufs != null ? `${a.lufs.toFixed(1)} LUFS` : '', a.bpm ? `${Math.round(a.bpm)} BPM` : '', a.key ? `${a.key}${a.camelot ? ' (' + a.camelot + ')' : ''}` : '',
+        a.cutoffHz ? `${(a.cutoffHz / 1000).toFixed(1)} kHz` : ''].filter(Boolean);
+      $('.j-summary', card).textContent = bits.join(' · ');
+      if (!rep.dataset.wired) {
+        rep.dataset.wired = '1';
+        rep.addEventListener('toggle', async () => {
+          if (!rep.open || rep.dataset.loaded) return;
+          rep.dataset.loaded = '1';
+          const key = 'spec:' + j.id;
+          const spec = (await chrome.storage.local.get(key))[key];
+          renderReport($('.report', rep), (jobs.find(x => x.id === j.id) || j).analysis, spec);
+        });
+      }
+    }
+
     const pct = total ? Math.min(100, (received / total) * 100) : 0;
     const bar = $('.meter', card);
     const indet = ACTIVE.has(j.state) && !total;
@@ -477,11 +584,17 @@ function renderSettings() {
   $('#s-mp4').checked = settings.hlsToMp4;
   $('#s-conc').value = settings.concurrency; $('#conc-val').textContent = settings.concurrency;
   $('#s-min').value = settings.minSizeKB;
-  $('#s-notify').checked = settings.notify;
   $('#s-mode').value = settings.defaultMode;
+  $$('[data-feat]').forEach(i => { i.checked = !!settings[i.dataset.feat]; });
+  const bl = $('#block-list'); bl.innerHTML = '';
+  (settings.blocklist || []).forEach((p, i) => {
+    const el = document.createElement('div'); el.className = 'rule';
+    el.innerHTML = '<span></span>'; el.querySelector('span').textContent = p;
+    el.append(actionBtn(IC.x, 'Unblock', () => update({ blocklist: settings.blocklist.filter((_, k) => k !== i) })));
+    bl.append(el);
+  });
+  $('#s-par').value = String(settings.maxParallel);
   $('#s-afmt').value = settings.audioFormat;
-  $('#s-also').checked = settings.alsoAudio;
-  $('#s-cover').checked = settings.embedCover;
   const rules = $('#site-rules'); rules.innerHTML = '';
   settings.siteFolders.forEach((r, i) => {
     const el = document.createElement('div'); el.className = 'rule';
@@ -505,11 +618,20 @@ $('#s-folder').onchange = e => update({ folder: sanitizeFolder(e.target.value) }
 $('#s-mp4').onchange = e => update({ hlsToMp4: e.target.checked });
 $('#s-conc').oninput = e => update({ concurrency: Number(e.target.value) });
 $('#s-min').onchange = e => update({ minSizeKB: Math.max(0, Number(e.target.value) || 0) });
-$('#s-notify').onchange = e => update({ notify: e.target.checked });
 $('#s-mode').onchange = e => update({ defaultMode: e.target.value });
+$$('[data-feat]').forEach(i => i.onchange = async () => { await update({ [i.dataset.feat]: i.checked }); cardState.clear(); $('#media-list').innerHTML = ''; renderMedia(); });
+const addBlock = async raw => {
+  const p = normalizeHostPattern(raw);
+  if (!p || !/^[a-z0-9*.-]+$/.test(p)) return toast('Enter a site like example.com or *.example.com');
+  if ((settings.blocklist || []).includes(p)) return toast('Already blocked');
+  await update({ blocklist: [...(settings.blocklist || []), p] });
+  toast(`Blocked ${p}`);
+};
+$('#btn-block').onclick = () => { addBlock($('#block-input').value); $('#block-input').value = ''; };
+$('#block-input').onkeydown = e => { if (e.key === 'Enter') $('#btn-block').click(); };
+$('#btn-block-current').onclick = async () => { const t = await currentTab(); if (t?.url && /^https?:/.test(t.url)) addBlock(new URL(t.url).hostname); else toast('This tab isn’t a website'); };
+$('#s-par').onchange = e => update({ maxParallel: Number(e.target.value) });
 $('#s-afmt').onchange = e => update({ audioFormat: e.target.value });
-$('#s-also').onchange = e => update({ alsoAudio: e.target.checked });
-$('#s-cover').onchange = e => update({ embedCover: e.target.checked });
 $('#btn-add-rule').onclick = () => {
   const host = $('#rule-host').value.trim().replace(/^https?:\/\//, '').replace(/^www\./, '').split('/')[0];
   if (!host) return;
