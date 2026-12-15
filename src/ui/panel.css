@@ -347,3 +347,4 @@ main { overflow-x: hidden; overscroll-behavior: contain; }
 #upd-status.err { color: var(--red); }
 .upd-banner { display: flex; align-items: center; gap: 10px; background: var(--accent-soft); color: var(--text); border-radius: 12px; padding: 8px 8px 8px 14px; margin-bottom: 10px; font-size: 13px; }
 .upd-banner span { flex: 1; }
+.upd-banner.never, .group[hidden], #opt-disk[hidden] { display: none !important; }
