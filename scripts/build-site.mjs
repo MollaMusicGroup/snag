@@ -5,6 +5,7 @@
 //   web/home.{en,ar}.html, web/404.{en,ar}.html  → site/index.html, site/404.html   (hand-written page bodies)
 //   docs/INSTALLATION.md + .ar.md                 → site/install/index.html
 //   CHANGELOG.md + docs/CHANGELOG.ar.md           → site/changelog/index.html
+//   docs/RESPONSIBLE_USE.md + .ar.md              → site/use/index.html
 //   docs/install/*.gif                            → site/install/img/
 // Download links point straight at the files of the release for src/manifest.json's version.
 // Run `node scripts/build-site.mjs` after editing any of those files and commit the result (also runs in `npm run build`).
@@ -49,6 +50,8 @@ const T = {
     clTitle: 'What’s new', clDesc: 'Every Snag version and what changed in it.',
     clIntro: 'Every version of Snag and what changed in it. New versions also appear on the GitHub releases page with their files.',
     latest: 'Latest', getLatest: 'Download the latest version',
+    use: 'Responsible use', useDesc: 'What Snag is for, and what it isn’t.',
+    useNote: 'Snag is for media you have the right to keep. Don’t use it to copy or share copyrighted work without permission.',
   },
   ar: {
     dir: 'rtl',
@@ -62,6 +65,8 @@ const T = {
     clTitle: 'الجديد في Snag', clDesc: 'كل إصدارات Snag وما تغيّر في كل منها.',
     clIntro: 'كل إصدار من Snag وما تغيّر فيه. تظهر الإصدارات الجديدة أيضًا في صفحة الإصدارات على GitHub مع ملفاتها.',
     latest: 'الأحدث', getLatest: 'تنزيل أحدث إصدار',
+    use: 'الاستخدام المسؤول', useDesc: 'لماذا صُمم Snag، وما لا يجوز استخدامه فيه.',
+    useNote: 'Snag لحفظ الوسائط التي يحق لك الاحتفاظ بها. لا تستخدمه لنسخ أو مشاركة أعمال محمية بحقوق النشر دون إذن.',
   },
 };
 
@@ -77,6 +82,9 @@ function rewriteHref(href) {
   if (href === 'INSTALLATION.md') return '/install/?lang=en';
   if (href === '../CHANGELOG.md' || href === 'CHANGELOG.md') return '/changelog/?lang=en';
   if (href === 'CHANGELOG.ar.md') return '/changelog/?lang=ar';
+  if (/(^|\/)RESPONSIBLE_USE\.md$/.test(href)) return '/use/?lang=en';
+  if (/(^|\/)RESPONSIBLE_USE\.ar\.md$/.test(href)) return '/use/?lang=ar';
+  if (href === '../LICENSE') return `${REPO}/blob/main/LICENSE`;
   if (href.startsWith('install/')) return '/install/img/' + href.slice('install/'.length);
   if (/\.md(#.*)?$/.test(href)) return `${REPO}/blob/main/docs/${href}`;
   return href;
@@ -121,7 +129,8 @@ function footer(lang) {
   const t = T[lang];
   return `<footer class="foot">
   <p>${esc(t.builtBy)} <a href="https://www.mollamusic.co">Molla Music Group</a></p>
-  <p class="links"><a href="${REPO}/releases" rel="noopener">${esc(t.releases)}</a><a href="/changelog/">${esc(t.whatsNew)}</a><a href="${REPO}/issues" rel="noopener">${esc(t.problem)}</a></p>
+  <p class="links"><a href="${REPO}/releases" rel="noopener">${esc(t.releases)}</a><a href="/changelog/">${esc(t.whatsNew)}</a><a href="/use/">${esc(t.use)}</a><a href="${REPO}/issues" rel="noopener">${esc(t.problem)}</a></p>
+  <p class="use-note">${esc(t.useNote)} <a href="/use/">${esc(t.use)}</a></p>
 </footer>`;
 }
 
@@ -273,6 +282,20 @@ ${items}
   </section>` };
 }
 
+// ───────────────────────── responsible use ─────────────────────────
+function useMain(lang) {
+  const t = T[lang];
+  const marked = markdown(lang, { escapeHtml: true });
+  const tokens = marked.lexer(readMd(lang === 'en' ? 'docs/RESPONSIBLE_USE.md' : 'docs/RESPONSIBLE_USE.ar.md'));
+  const h1 = tokens.find(tok => tok.type === 'heading' && tok.depth === 1);
+  return { title: `${t.use} — Snag`, desc: t.useDesc, main: `  <section class="install-head">
+    <h1>${esc(h1 ? h1.text : t.use)}</h1>
+  </section>
+  <section class="prose">
+${marked.parser(tokens.filter(tok => tok !== h1))}
+  </section>` };
+}
+
 // ───────────────────────── hand-written page bodies ─────────────────────────
 function fragment(rel) {
   const src = readFileSync(join(ROOT, rel), 'utf8');
@@ -286,6 +309,7 @@ out('index.html', page('/', 'page-home', 'web/home.en.html + web/home.ar.html', 
 out('404.html', page('/404', 'page-404', 'web/404.en.html + web/404.ar.html', { en: fragment('web/404.en.html'), ar: fragment('web/404.ar.html') }));
 out('install/index.html', page('/install/', 'page-install', 'docs/INSTALLATION.md + docs/INSTALLATION.ar.md', { en: installMain('en'), ar: installMain('ar') }));
 out('changelog/index.html', page('/changelog/', 'page-changelog', 'CHANGELOG.md + docs/CHANGELOG.ar.md', { en: changelogMain('en'), ar: changelogMain('ar') }));
+out('use/index.html', page('/use/', 'page-use', 'docs/RESPONSIBLE_USE.md + docs/RESPONSIBLE_USE.ar.md', { en: useMain('en'), ar: useMain('ar') }));
 const imgDir = join(ROOT, 'site/install/img');
 mkdirSync(imgDir, { recursive: true });
 for (const f of readdirSync(join(ROOT, 'docs/install')).filter(f => f.endsWith('.gif'))) copyFileSync(join(ROOT, 'docs/install', f), join(imgDir, f));

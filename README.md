@@ -44,6 +44,10 @@ Load `src/` unpacked for development; it behaves like the full `chrome` build.
 - Conversion runs in the browser (FFmpeg WebAssembly); files over ~1.6 GB are saved without merging or converting.
 - Converting can't add quality the source doesn't have (YouTube audio is ~128–160 kbps).
 
+## Responsible use
+
+Snag is for saving media you have the right to keep: your own uploads and recordings, public-domain and openly licensed works, and anything the creator or rights holder lets you download. Don't use it to copy, share or sell copyrighted work without permission, or in ways a site's terms don't allow. You're responsible for what you download and how you use it; Molla Music Group doesn't host or provide any media. Full text: [docs/RESPONSIBLE_USE.md](docs/RESPONSIBLE_USE.md) ([العربية](docs/RESPONSIBLE_USE.ar.md)).
+
 ## Licence
 
 Snag is free software under the [GNU General Public License v3.0 or later](LICENSE): you can use, study, share and change it, and anything you distribute that's built from it must stay under the same licence with its source available. © 2026 Molla Music Group.
