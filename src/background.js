@@ -33,10 +33,14 @@ async function purgeDisallowed() {
     await withTab(tabId, async () => setMedia(tabId, (await getMedia(tabId)).filter(i => allowedItem(i, tabId))));
   }
 }
+let menuSync = Promise.resolve();
 function syncContextMenu() {
-  chrome.contextMenus.removeAll(() => {
-    if (S.featContextMenu) chrome.contextMenus.create({ id: 'snag-link', title: 'Snag this link (custom name / folder)', contexts: ['link', 'video', 'audio'] });
-  });
+  menuSync = menuSync.then(() => new Promise(done => chrome.contextMenus.removeAll(() => {
+    void chrome.runtime.lastError;
+    if (!S.featContextMenu) return done();
+    chrome.contextMenus.create({ id: 'snag-link', title: 'Snag this link (custom name / folder)', contexts: ['link', 'video', 'audio'] },
+      () => { void chrome.runtime.lastError; done(); });
+  })));
 }
 import { isMaster, parseMaster, parseMedia, qualityLabel } from './hls.js';
 
@@ -65,9 +69,11 @@ function extFromMime(mime) {
 
 const mediaKey = tabId => `media:${tabId}`;
 const tabLocks = new Map();
+const withTimeout = (p, ms, what) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error(what + ' timed out')), ms))]);
 async function withTab(tabId, fn) {
   const prev = tabLocks.get(tabId) || Promise.resolve();
-  const next = prev.then(fn, fn);
+  const safe = () => withTimeout(Promise.resolve().then(fn), 20000, 'tab update');
+  const next = prev.then(safe, safe);
   tabLocks.set(tabId, next.catch(() => {}));
   return next;
 }
@@ -102,6 +108,8 @@ chrome.webRequest.onHeadersReceived.addListener(details => {
 
   const mime = (header(responseHeaders, 'content-type') || '').toLowerCase();
   const onYouTube = /(^|\.)youtube\.com$/.test(tabHost.get(tabId) || '');
+  const referer = refererOf(details);
+  if (referer) refererFor.set(url, referer);
   if (/dash\+xml/.test(mime) || /\.mpd(?:$|[?#])/i.test(url)) {
     if (!S.featStreams) return;
     if (markSeen(tabId, url)) addDashItem(tabId, url, details.timeStamp, details.frameId, [details.documentId, details.parentDocumentId].filter(Boolean));
@@ -120,10 +128,10 @@ chrome.webRequest.onHeadersReceived.addListener(details => {
     else if (statusCode === 200) { const cl = Number(header(responseHeaders, 'content-length')); if (cl > 0) size = cl; }
     const key = url.replace(/([?&])(range|bytestart|byteend)=[^&]*/gi, '$1');
     if (!markSeen(tabId, key)) return;
-    addFileItem(tabId, { url: key, ext, mime, size, ts: details.timeStamp, docs: [details.documentId, details.parentDocumentId].filter(Boolean) });
+    addFileItem(tabId, { url: key, ext, mime, size, ts: details.timeStamp, docs: [details.documentId, details.parentDocumentId].filter(Boolean), referer });
   } else {
     if (!markSeen(tabId, url)) return;
-    addHlsItem(tabId, url, details.timeStamp, null, [details.documentId, details.parentDocumentId].filter(Boolean), details.frameId);
+    addHlsItem(tabId, url, details.timeStamp, referer ? { referer } : null, [details.documentId, details.parentDocumentId].filter(Boolean), details.frameId);
   }
 }, { urls: ['<all_urls>'], types: ['media', 'xmlhttprequest', 'other', 'object', 'sub_frame'] }, ['responseHeaders']);
 
@@ -156,11 +164,11 @@ function pageThumb(tabId) {
   return thumbCache.get(tabId);
 }
 
-async function addFileItem(tabId, { url, ext, mime, size, ts = Date.now(), docs = [] }) {
+async function addFileItem(tabId, { url, ext, mime, size, ts = Date.now(), docs = [], referer = null }) {
   const info = await tabInfo(tabId);
   info.thumbnail = await pageThumb(tabId);
   const item = {
-    id: crypto.randomUUID(), tabId, kind: 'file', url, ext, mime, size, sizeApprox: false, thumbnail: info.thumbnail,
+    id: crypto.randomUUID(), tabId, kind: 'file', url, ext, mime, size, sizeApprox: false, thumbnail: info.thumbnail, referer,
     title: info.title, pageUrl: info.pageUrl, favicon: info.favicon, site: hostOf(info.pageUrl || url),
     isAudio: /^audio\//.test(mime) || /^(mp3|m4a|aac|ogg|oga|opus|wav|flac)$/.test(ext), ts, docs
   };
@@ -184,10 +192,23 @@ async function patchItem(tabId, id, patch) {
   });
 }
 
-async function fetchText(url) {
-  const r = await fetch(url, { credentials: 'include' });
-  if (!r.ok) throw new Error('HTTP ' + r.status);
-  return r.text();
+async function fetchText(url, referer = null) {
+  const id = referer ? await tempReferer(url, referer) : null;
+  try {
+    const r = await fetch(url, { credentials: 'include' });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return await r.text();
+  } finally { if (id) chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: [id] }).catch(() => {}); }
+}
+let tmpRuleSeq = 0;
+async function tempReferer(url, referer) {
+  const id = 900 - (tmpRuleSeq++ % 800);                       // 100–900: short-lived detection rules
+  try {
+    await chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: [id], addRules: [{
+      id, priority: 2, condition: { requestDomains: [new URL(url).hostname], tabIds: [chrome.tabs.TAB_ID_NONE] },
+      action: { type: 'modifyHeaders', requestHeaders: [{ header: 'referer', operation: 'set', value: referer }, { header: 'origin', operation: 'set', value: new URL(referer).origin }] } }] });
+    return id;
+  } catch { return null; }
 }
 
 // Fetch a manifest the way the page's own player does (its cookies, referrer and origin) — some sites hand
@@ -196,18 +217,27 @@ async function pageFetchText(tabId, frameId, url) {
   try {
     const run = chrome.scripting.executeScript({
       target: { tabId, frameIds: [frameId || 0] }, world: 'MAIN',
-      func: async u => { try { const r = await fetch(u, { credentials: 'include' }); return r.ok ? await r.text() : null; } catch { return null; } },
+      func: async u => {
+        for (const credentials of ['same-origin', 'include']) {   // servers answering "Access-Control-Allow-Origin: *" reject credentialed requests
+          try { const r = await fetch(u, { credentials }); if (r.ok) return await r.text(); } catch {}
+        }
+        return null;
+      },
       args: [url]
     });
     const [r] = await Promise.race([run, new Promise(res => setTimeout(() => res([]), 5000))]);
     if (r?.result) return r.result;
   } catch {}
-  return fetchText(url);
+  return fetchText(url, refererFor.get(url));
 }
 
-async function addDashItem(tabId, url, ts, frameId, docs) {
-  let text;
-  try { text = await pageFetchText(tabId, frameId, url); } catch { return; }
+// referer the media server expects = the frame that asked for it (e.g. the embedded player), not the outer page
+const refererFor = new Map();
+const refererOf = details => details.initiator && /^https?:/.test(details.initiator) ? details.initiator + '/' : null;
+
+async function addDashItem(tabId, url, ts, frameId, docs, prefetched = null) {
+  let text = prefetched;
+  if (!text) try { text = await pageFetchText(tabId, frameId, url); } catch { return; }
   if (!/<MPD[\s>]/.test(text)) return;
   await ensureOffscreen();
   const r = await chrome.runtime.sendMessage({ target: 'offscreen', type: 'parse-mpd', text, url });
@@ -218,7 +248,7 @@ async function addDashItem(tabId, url, ts, frameId, docs) {
   const thumbnail = await pageThumb(tabId);
   const vlabel = v => `${v.height ? v.height + 'p' : Math.round(v.bandwidth / 1000) + ' kbps'}${v.fps > 30 ? Math.round(v.fps) : ''}`;
   const item = {
-    id: crypto.randomUUID(), tabId, kind: 'dash', url, mpdUrl: url, ts, docs, thumbnail,
+    id: crypto.randomUUID(), tabId, kind: 'dash', url, mpdUrl: url, ts, docs, thumbnail, referer: refererFor.get(url) || null,
     title: info.title, pageUrl: info.pageUrl, favicon: info.favicon, site: hostOf(info.pageUrl || url),
     duration: m.live ? 0 : m.duration, live: m.live, drm: m.drm,
     video: m.video.map(v => ({ ...v, label: vlabel(v), codec: codecName(v.codecs) })),
@@ -236,9 +266,9 @@ async function addDashItem(tabId, url, ts, frameId, docs) {
   });
 }
 
-async function addHlsItem(tabId, url, ts = Date.now(), extra = null, docs = [], frameId = 0) {
-  let text;
-  try { text = await pageFetchText(tabId, frameId, url); } catch { return; }
+async function addHlsItem(tabId, url, ts = Date.now(), extra = null, docs = [], frameId = 0, prefetched = null) {
+  let text = prefetched;
+  if (!text) try { text = await pageFetchText(tabId, frameId, url); } catch { return; }
   if (!text.includes('#EXTM3U')) return;
   const info = await tabInfo(tabId);
   const thumbnail = await pageThumb(tabId);
@@ -257,7 +287,9 @@ async function addHlsItem(tabId, url, ts = Date.now(), extra = null, docs = [], 
     if (!variants.length && !media.length) return;
     if (!variants.length) variants.push(...parsed.variants);
     const childUrls = new Set([...variants.map(v => v.url), ...media.filter(m => m.url).map(m => m.url)]);
-    childUrls.forEach(u => markSeen(tabId, u));
+    const noQuery = u => u.split(/[?#]/)[0];
+    const childPaths = new Set([...childUrls].map(noQuery));
+    childUrls.forEach(u => { markSeen(tabId, u); if (extra?.referer) refererFor.set(u, extra.referer); });
     let pl = null;
     try { pl = parseMedia(await pageFetchText(tabId, frameId, variants[0].url), variants[0].url); } catch {}
     const dur = pl?.totalDuration || 0;
@@ -275,7 +307,7 @@ async function addHlsItem(tabId, url, ts = Date.now(), extra = null, docs = [], 
     item.quality = item.variants[0].label;
     item.size = item.variants[0].estSize; item.sizeApprox = true;
     await withTab(tabId, async () => {
-      const list = (await getMedia(tabId)).filter(i => !childUrls.has(i.url));
+      const list = (await getMedia(tabId)).filter(i => !childUrls.has(i.url) && !(i.kind === 'hls' && childPaths.has(noQuery(i.url))));
       if (list.some(i => i.url === url)) return;
       list.push(item); await setMedia(tabId, list);
     });
@@ -292,7 +324,9 @@ async function addHlsItem(tabId, url, ts = Date.now(), extra = null, docs = [], 
       variants: [{ url, label: 'Default', estSize: est }], quality: '' };
     await withTab(tabId, async () => {
       const list = await getMedia(tabId);
-      if (list.some(i => i.url === url || i.variants?.some(v => v.url === url))) return;
+      const p = url.split(/[?#]/)[0];
+      if (list.some(i => i.url === url || i.variants?.some(v => v.url === url || v.url.split(/[?#]/)[0] === p || v.audioUrl?.split(/[?#]/)[0] === p)
+        || i.audioOnly?.some(a => a.url.split(/[?#]/)[0] === p))) return;
       list.push(item); await setMedia(tabId, list);
     });
   }
@@ -358,7 +392,8 @@ async function solveYt(d) { // mutates d.video / d.audio
   if (!n.length && !sig.length) return null;
   if (!d.playerUrl) return 'no player JS to solve YouTube\'s challenge';
   await ensureOffscreen();
-  const r = await chrome.runtime.sendMessage({ target: 'offscreen', type: 'yt-solve', playerUrl: d.playerUrl, n, sig });
+  const r = await withTimeout(chrome.runtime.sendMessage({ target: 'offscreen', type: 'yt-solve', playerUrl: d.playerUrl, n, sig }), 30000, 'YouTube challenge solver')
+    .catch(e => ({ ok: false, error: e.message }));
   if (!r?.ok) return 'challenge solver: ' + (r?.error || 'no answer');
   const fix = f => {
     let url = f.url;
@@ -556,7 +591,11 @@ async function removeRefererRules(jobId) {
 }
 
 async function ensureOffscreen() {
-  if (await chrome.offscreen.hasDocument?.()) return;
+  if (await chrome.offscreen.hasDocument?.()) {
+    const alive = await withTimeout(chrome.runtime.sendMessage({ target: 'offscreen', type: 'ping' }), 3000, 'ping').catch(() => false);
+    if (alive) return;
+    await chrome.offscreen.closeDocument().catch(() => {});
+  }
   try {
     await chrome.offscreen.createDocument({ url: 'offscreen.html', reasons: ['BLOBS'], justification: 'Assemble HLS segments into a single file' });
   } catch (e) { if (!/single offscreen/i.test(e.message)) throw e; }
@@ -653,7 +692,7 @@ async function startDownload(item, opts) {
     trim: s.featClip ? (opts.trim || null) : null, subs: s.featExtras ? (opts.subs || null) : null,
     saveDescription: s.featExtras && !!opts.saveDescription && !!item.description,
     description: s.featExtras && opts.saveDescription ? (item.description || '') : '',
-    pageUrl: item.pageUrl, title: item.title, author: item.author || '', site: item.site, favicon: item.favicon,
+    pageUrl: item.pageUrl, referer: item.referer || null, title: item.title, author: item.author || '', site: item.site, favicon: item.favicon,
     thumbnail: item.thumbnailHi || item.thumbnail || '', quality, ext,
     name: sanitizeName(name), folder: sanitizeFolder(folder), target, saveAs,
     received: 0, total, totalApprox, live: !!item.live, downloadId: null, error: null,
@@ -732,6 +771,9 @@ async function launch(job) {
   if (job.kind === 'file' && !job.needsFF && job.target !== 'disk') {
     await startBrowserDownload(job);
   } else {
+    // protected servers check the Referer from the very first request (the playlist), so set it up before anything is fetched
+    const first = [job.url, job.audioUrl, job.mpdUrl, job.videoUrl].filter(u => u && /^https?:/.test(u)).map(u => new URL(u).hostname);
+    if (first.length && !/(^|\.)googlevideo\.com$/.test(first[0])) await addRefererRules(job.id, first, job.referer || job.pageUrl);
     await ensureOffscreen();
     await updateJob(job.id, { state: 'downloading' }, true);
     toOffscreen({ type: 'job-start', job: (await loadJobs()).find(j => j.id === job.id) || job, settings: s });
@@ -742,7 +784,7 @@ const RETRYABLE = /network|failed to fetch|HTTP 5\d\d|HTTP 429|timed out|NETWORK
 
 async function startBrowserDownload(job) {
   {
-    await addRefererRules(job.id, [hostOf(job.url) && new URL(job.url).hostname], job.pageUrl);
+    await addRefererRules(job.id, [hostOf(job.url) && new URL(job.url).hostname], job.referer || job.pageUrl);
     try {
       const downloadId = await snagDownload({
         url: job.url, filename: buildPath(job.target === 'disk' ? '' : job.folder, job.name, job.ext), saveAs: job.saveAs, conflictAction: 'uniquify'
@@ -861,7 +903,11 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       }
 
       // from offscreen
-      case 'referer-hosts': await addRefererRules(msg.jobId, msg.hosts, msg.pageUrl); return true;
+      case 'referer-hosts': {
+        const job = (await loadJobs()).find(j => j.id === msg.jobId);
+        await addRefererRules(msg.jobId, msg.hosts, job?.referer || msg.pageUrl);
+        return true;
+      }
       case 'hls-progress': {
         const j = await updateJob(msg.jobId, msg.data);
         return !!j && !['cancelled'].includes(j.state);
@@ -909,6 +955,18 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
         if (!S.featAudioCheck) return { ok: false, error: 'Audio check is turned off in Settings → Features' };
         await ensureOffscreen();
         return chrome.runtime.sendMessage({ target: 'offscreen', type: 'analyze-item', item: msg.item, choice: msg.choice });
+      }
+      case 'sniffed': {
+        const tab = sender.tab;
+        if (!tab || !S.featStreams || pageBlocked(tab.id) || !/^https?:/.test(msg.url)) return true;
+        if (/(^|\.)googlevideo\.com$/.test(hostOf(msg.url))) return true;
+        if (!markSeen(tab.id, msg.url)) return true;
+        const docs = sender.documentId ? [sender.documentId] : [];
+        const ref = sender.origin && /^https?:/.test(sender.origin) ? sender.origin + '/' : null;
+        if (ref) refererFor.set(msg.url, ref);
+        if (msg.kind === 'dash') addDashItem(tab.id, msg.url, Date.now(), sender.frameId, docs, msg.text);
+        else addHlsItem(tab.id, msg.url, Date.now(), ref ? { referer: ref } : null, docs, sender.frameId, msg.text);
+        return true;
       }
       case 'yt-list-available':
         if (sender.tab && (!msg.data || (S.featYouTube && S.featPlaylists && !pageBlocked(sender.tab.id)))) await addYtListItem(sender.tab.id, msg.data);

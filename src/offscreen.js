@@ -26,7 +26,8 @@ function solverWindow() {
   return solverReady;
 }
 async function runSolver(input) {
-  const win = await solverWindow();
+  const win = await Promise.race([solverWindow(), new Promise((_, rej) => setTimeout(() => rej(new Error('solver page did not load')), 15000))])
+    .catch(e => { solverFrame?.remove(); solverReady = null; throw e; });
   const id = 's' + (++solveSeq);
   return new Promise((res, rej) => {
     solveWaiters.set(id, { res, rej });
@@ -60,8 +61,10 @@ async function solveChallenges(playerUrl, n, sig) {
 
 chrome.runtime.onMessage.addListener((msg, _s, reply) => {
   if (msg.target !== 'offscreen') return;
+  if (msg.type === 'ping') { reply(true); return; }
   if (msg.type === 'parse-mpd') {
     try {
+      mpdText.set(msg.url, msg.text);             // reuse at download time — manifest links are often single-use
       const m = parseMpd(msg.text, msg.url);
       const strip = r => ({ id: r.id, mime: r.mime, codecs: r.codecs, bandwidth: r.bandwidth, width: r.width, height: r.height, fps: r.fps, lang: r.lang, estSize: r.estSize, segCount: r.segs.length });
       reply({ ok: true, mpd: { duration: m.duration, live: m.live, drm: m.drm, video: m.video.map(strip), audio: m.audio.map(strip) } });
@@ -434,10 +437,13 @@ async function* orderedFetch(segs, c, rep, conc = 6) {
   }
 }
 
+const mpdText = new Map();
 async function dashTracks(job) {
-  const r = await fetch(job.mpdUrl, { credentials: 'include' });
-  if (!r.ok) throw new Error('manifest HTTP ' + r.status);
-  const m = parseMpd(await r.text(), job.mpdUrl);
+  let text = null;
+  try { const r = await fetch(job.mpdUrl, { credentials: 'include' }); if (r.ok) text = await r.text(); } catch {}
+  if (!text || !/<MPD[\s>]/.test(text)) text = mpdText.get(job.mpdUrl) || null;   // fresh copy first, saved copy if the link expired
+  if (!text) throw new Error('The stream manifest is no longer available — reload the page and try again');
+  const m = parseMpd(text, job.mpdUrl);
   if (m.drm) throw new Error('This stream is DRM-protected and cannot be downloaded.');
   const pick = (list, id) => id == null ? null : (list.find(x => x.id === id) || null);
   const v = pick(m.video, job.videoRep), a = pick(m.audio, job.audioRep);

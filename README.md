@@ -1,7 +1,17 @@
-# Snag — Media Downloader (v1.6)
+# Snag — Media Downloader (v1.6.1)
 
 Install: unzip → chrome://extensions → Developer mode → "Load unpacked" → pick this folder
 (if you had v1.0 loaded, remove it first or click its reload ↻ button after replacing the folder).
+
+## Fixed in 1.6.1
+- Streams inside embedded players (e.g. a movie site embedding vidfast.vc with video on goldenkite/limesail) were missed:
+  Snag now sends the embedded player's own Referer/Origin when reading playlists and downloading, and stops
+  attaching cookies to servers that answer "Access-Control-Allow-Origin: *".
+- New in-page detection: playlists are recognised by their content (#EXTM3U / <MPD>), even with odd URLs or generic types.
+- Single-use playlist links: the copy Snag already saw is reused if the link has expired.
+- Hardening so nothing can silently stall detection: time limits on the YouTube decoder, per-tab updates and YouTube lookups;
+  a crashed background page is recreated; one broken item can no longer blank the list.
+- "Cannot create item with duplicate id snag-link" console error fixed.
 
 ## New in 1.6
 - **Settings → Features**: a switch for every feature. Audio check is OFF by default.

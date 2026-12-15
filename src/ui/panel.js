@@ -199,7 +199,7 @@ function renderMedia() {
     }
     card.classList.toggle('downloaded', !!m.hidden);
     card.classList.remove('leaving');
-    paintCard(card, m);
+    try { paintCard(card, m); } catch (e) { console.error('Snag: could not draw item', m, e); }
     if (list.children[idx] !== card) list.insertBefore(card, list.children[idx] || null);
   });
 }

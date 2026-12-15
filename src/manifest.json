@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Snag \u2014 Media Downloader",
   "short_name": "Snag",
-  "version": "1.6.0",
+  "version": "1.6.1",
   "description": "Detects video & audio on any page (incl. YouTube) and downloads it \u2014 previews, HLS to MP4, WAV/FLAC/MP3 conversion, custom folders & names, real progress.",
   "permissions": [
     "tabs",
@@ -73,6 +73,29 @@
         "content/yt_bridge.js"
       ],
       "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "<all_urls>"
+      ],
+      "js": [
+        "content/sniff_main.js"
+      ],
+      "world": "MAIN",
+      "run_at": "document_start",
+      "all_frames": true,
+      "match_origin_as_fallback": true
+    },
+    {
+      "matches": [
+        "<all_urls>"
+      ],
+      "js": [
+        "content/sniff_bridge.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": true,
+      "match_origin_as_fallback": true
     }
   ],
   "sandbox": {

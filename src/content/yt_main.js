@@ -182,8 +182,12 @@
     try {
       let web = null;
       for (let i = 0; i < 20 && !(web = webResponse(id)); i++) await new Promise(r => setTimeout(r, 250));
-      window.postMessage({ __snag: 'yt-info', data: await collect(id, web) }, location.origin);
-    } finally { busy = false; }
+      const data = await Promise.race([collect(id, web), new Promise((_, rej) => setTimeout(() => rej(new Error('lookup timed out')), 60000))]);
+      window.postMessage({ __snag: 'yt-info', data }, location.origin);
+    } catch (e) { lastId = null; } finally {
+      busy = false;
+      if (videoIdFromUrl() !== id) extract();   // user moved on while we were busy
+    }
   }
 
   /* ───── playlists and channels ───── */
