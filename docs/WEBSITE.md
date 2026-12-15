@@ -9,7 +9,7 @@ The site is a Cloudflare Worker with static assets, connected to this repository
 | Setting | Value |
 |---|---|
 | Production branch | `main` |
-| Build command | *(empty)* — the site has no build step; `npm run build` builds the extension and fails there (no `zip`) |
+| Build command | *(empty)* — the site has no build step (`npm run build` also works: it builds the extension packages in ~10 s, unused by the site) |
 | Deploy command | `npx wrangler deploy` |
 | Root directory | `/` |
 | Build watch paths, include | `site/*`, `wrangler.jsonc` (so extension-only commits don't redeploy) |

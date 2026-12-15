@@ -3,9 +3,9 @@
 //   node scripts/build.mjs                 → every target
 //   node scripts/build.mjs chrome firefox  → just those
 // Env: SNAG_REPO (or GITHUB_REPOSITORY in Actions)  owner/repo baked into the build for update checks
-// No npm dependencies: uses Node built-ins and the `zip` command.
-import { cpSync, rmSync, mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
-import { execFileSync } from 'node:child_process';
+// No npm dependencies and no system tools: zips are written with the vendored fflate (src/lib/fflate.js).
+import { cpSync, rmSync, mkdirSync, readFileSync, writeFileSync, existsSync, readdirSync, statSync } from 'node:fs';
+import { zipSync } from '../src/lib/fflate.js';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -83,7 +83,15 @@ function build(name) {
 
   const zip = join(DIST, `snag-${name}-${VERSION}.zip`);
   rmSync(zip, { force: true });
-  execFileSync('zip', ['-qr9X', zip, '.'], { cwd: out });
+  const files = {};
+  (function walk(dir, rel) {
+    for (const name of readdirSync(dir).sort()) {
+      const p = join(dir, name), r = rel ? `${rel}/${name}` : name;
+      if (statSync(p).isDirectory()) walk(p, r);
+      else files[r] = [readFileSync(p), { level: /\.(png|gif|woff2|zip)$/.test(name) ? 0 : 9, mtime: new Date('2026-01-01T00:00:00Z') }];
+    }
+  })(out, '');
+  writeFileSync(zip, zipSync(files));
   console.log(`✓ ${name.padEnd(16)} → dist/snag-${name}-${VERSION}.zip`);
   return zip;
 }

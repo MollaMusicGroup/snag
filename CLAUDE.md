@@ -17,7 +17,7 @@ Read `docs/ARCHITECTURE.md` before changing background/offscreen/YouTube code, a
 | Release notes for a version | `node scripts/release-notes.mjs 1.9.0` |
 | Dev install | chrome://extensions → Developer mode → Load unpacked → `src/` |
 
-No npm dependencies. Node ≥ 20, the `zip` CLI, Python 3 for tests.
+No npm dependencies and no system tools: Node ≥ 20 (zips are written with the vendored fflate); Python 3 for tests.
 
 ## Layout
 
