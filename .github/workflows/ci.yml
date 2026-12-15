@@ -1,0 +1,70 @@
+name: CI
+
+on:
+  push:
+    branches: ['**']
+    tags-ignore: ['**']
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build and lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Syntax check
+        run: node scripts/check.mjs
+      - name: Build every target
+        run: node scripts/build.mjs
+      - name: Lint the Firefox package (errors fail the build)
+        run: npx -y web-ext@10 lint --source-dir dist/firefox --no-input
+      - uses: actions/upload-artifact@v4
+        with:
+          name: packages
+          path: dist/*.zip
+          retention-days: 14
+
+  smoke-chromium:
+    name: Smoke test (${{ matrix.target }})
+    needs: build
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [chrome, chrome-webstore, edge, opera]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - run: pip install playwright
+      - run: node scripts/build.mjs ${{ matrix.target }}
+      # Branded Google Chrome 137+ ignores --load-extension, so tests use Chrome for Testing.
+      - name: Install Chrome for Testing
+        run: echo "CHROME=$(npx -y @puppeteer/browsers@2 install chrome@stable --path "$HOME/cft" --format '{{path}}' | tail -1)" >> "$GITHUB_ENV"
+      - name: Run
+        run: python tests/smoke_chromium.py dist/${{ matrix.target }}
+
+  smoke-firefox:
+    name: Smoke test (firefox)
+    needs: build
+    runs-on: ubuntu-latest
+    # Not yet run on a real Firefox (the dev sandbox has none). Remove this line after the first green run.
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - run: pip install selenium
+      - run: node scripts/build.mjs firefox
+      - name: Run (Firefox + geckodriver from the runner image)
+        run: python tests/smoke_firefox.py dist/snag-firefox-$(node -p "require('./src/manifest.json').version").zip

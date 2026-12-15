@@ -1,4 +1,8 @@
 dist/
 node_modules/
-__pycache__/
+web-ext-artifacts/
 .DS_Store
+Thumbs.db
+*.pem
+*.crx
+.env

@@ -1,0 +1,4 @@
+#!/bin/sh
+# Keeps every commit authored by the repo owner alone: strips co-author / AI attribution trailers.
+# Enable once per clone:  git config core.hooksPath .githooks
+sed -i.bak -E '/^[Cc]o-[Aa]uthored-[Bb]y:/d; /^Generated with /d; /🤖/d' "$1" && rm -f "$1.bak"
