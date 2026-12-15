@@ -348,3 +348,30 @@ main { overflow-x: hidden; overscroll-behavior: contain; }
 .upd-banner { display: flex; align-items: center; gap: 10px; background: var(--accent-soft); color: var(--text); border-radius: 12px; padding: 8px 8px 8px 14px; margin-bottom: 10px; font-size: 13px; }
 .upd-banner span { flex: 1; }
 .upd-banner.never, .group[hidden], #opt-disk[hidden] { display: none !important; }
+
+/* ── custom dropdowns (dropdown.js) ── */
+select.dd-native { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; clip-path: inset(50%); }
+.dd { width: 100%; display: flex; align-items: center; gap: 8px; text-align: start; background: var(--night); border: 1px solid var(--line); border-radius: 9px; padding: 8px 10px; color: var(--text); font-weight: 400; transition: border-color .15s; }
+.dd:hover:not(:disabled) { border-color: var(--muted); }
+.dd.open, .dd:focus-visible { border-color: var(--accent); outline: none; }
+.dd:disabled { opacity: .5; cursor: default; }
+.dd-value { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dd svg { flex: none; color: var(--muted); transition: transform .18s; }
+.dd.open svg { transform: rotate(180deg); color: var(--accent-text); }
+.dd-menu { position: fixed; z-index: 50; margin: 0; padding: 4px; list-style: none; background: var(--panel); border: 1px solid var(--line); border-radius: 11px; box-shadow: 0 12px 32px rgba(0, 0, 0, .45); overflow-y: auto; overscroll-behavior: contain; outline: none; animation: dd-in .14s ease-out; transform-origin: top; }
+.dd-menu.up { transform-origin: bottom; }
+:root[data-theme="light"] .dd-menu { background: var(--night); box-shadow: 0 12px 32px rgba(0, 0, 0, .16); }
+@keyframes dd-in { from { opacity: 0; transform: scaleY(.92); } }
+.dd-item { display: flex; align-items: center; gap: 10px; padding: 7px 9px; border-radius: 7px; cursor: pointer; white-space: nowrap; }
+.dd-item span { flex: 1; overflow: hidden; text-overflow: ellipsis; }
+.dd-item svg { flex: none; color: var(--accent-text); visibility: hidden; }
+.dd-item[aria-selected="true"] { font-weight: 650; }
+.dd-item[aria-selected="true"] svg { visibility: visible; }
+.dd-item.active { background: var(--accent-soft); }
+.dd-item[aria-disabled="true"] { opacity: .45; cursor: default; }
+.dd-menu::-webkit-scrollbar { width: 6px; }
+
+/* scrollbars */
+@supports not selector(::-webkit-scrollbar) { * { scrollbar-width: thin; scrollbar-color: var(--line) transparent; } }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb:hover { background: var(--muted); }

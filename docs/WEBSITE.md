@@ -8,7 +8,7 @@ Static site in `site/`, served by a Cloudflare Worker. No framework, no third-pa
 | `index.html`, `ar/index.html`, `404.html` | hand-written; the header (nav + language flag) and footer between the marker comments are filled in by `build-site.mjs` |
 | `install/`, `ar/install/` | **generated** from `docs/INSTALLATION.md` / `INSTALLATION.ar.md` |
 | `changelog/`, `ar/changelog/` | **generated** from `CHANGELOG.md` / `docs/CHANGELOG.ar.md` |
-| `img/flags/` | language switch: UK flag → English, Egypt flag → Arabic |
+| `img/flags/` | language switch: US flag → English, Egypt flag → Arabic. Unmodified SVGs from the [flag-icons](https://github.com/lipis/flag-icons) package v7.8.0 (MIT, `LICENSE.flag-icons.txt`); to update, take `flags/4x3/us.svg` and `eg.svg` from a newer release |
 
 Run `node scripts/build-site.mjs` (also part of `npm run build`) after editing any of those Markdown files and commit the output.
 | `install/img/` | copies of `docs/install/*.gif`, made by the same script |

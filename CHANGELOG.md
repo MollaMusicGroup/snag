@@ -2,10 +2,14 @@
 
 Release notes for each version. The release workflow publishes the section that matches the tag.
 
+## 1.9.1 — 2026-12-15
+- **New dropdowns.** Every menu in the panel (main button, audio format, downloads at the same time, subtitles, save to, site rules) now opens Snag's own list in the Molla style instead of the browser's grey menu. It works the same in dark and light, with the keyboard (arrows, Home/End, Enter, Esc, type to jump) and with screen readers.
+- Slimmer scrollbars in the panel.
+
 ## 1.9.0 — 2026-12-15
 - **One codebase, four packages.** `scripts/build.mjs` builds `chrome` (GitHub release, all Chromium browsers via Load unpacked, self-updating), `chrome-webstore` (no YouTube, for the Chrome Web Store), `edge` (full build for Microsoft Edge, installed from GitHub), `opera` (Opera / Opera GX add-ons store) and `firefox` (Firefox 140+).
 - **Firefox support.** Offscreen work runs in an iframe inside the event page; the side panel becomes a sidebar; YouTube works through clients that don't need the JS challenge solver.
-- Release automation: pushing a `v*` tag builds the Chrome, Edge and Firefox packages, signs Firefox when the Mozilla keys are set, and publishes the GitHub release with them, the source and `latest.json`. Snag's updater installs `snag-edge` on Edge and `snag-chrome` elsewhere.
+- Release automation: every push to `main` with a new version (or a `v*` tag) builds the Chrome, Edge and Firefox packages, signs Firefox when the Mozilla keys are set, and publishes the GitHub release with them, the source and `latest.json`. Snag's updater installs `snag-edge` on Edge and `snag-chrome` elsewhere.
 - Installation guides in English (docs/INSTALLATION.md) and Arabic (docs/INSTALLATION.ar.md) with step-by-step animations for Chrome, Edge, Opera, Opera GX and Firefox.
 - **Media tab with Current tab / All tabs.** "This page" is now **Media**. It opens on the current tab; switch to **All tabs** to see everything found in every open tab, grouped by tab with **Go to tab**. Download, hide and clear act on the right tab.
 - **Downloads redesign.** A summary strip shows how many are downloading, total speed, how many are waiting and time left, with **Pause all / Resume all**. Search by name or site, and a list grouped into In progress, Today, Yesterday and Earlier.

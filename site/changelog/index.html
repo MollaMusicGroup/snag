@@ -23,13 +23,14 @@
 
 <header class="top">
   <a class="brand" href="/"><img src="/img/icon.png" width="28" height="28" alt="">Snag</a>
-  <nav>
+  <nav id="site-nav" aria-label="Menu">
     <a href="/#how">How it works</a>
     <a href="/install/">Install</a>
     <a href="/changelog/" aria-current="page">What’s new</a>
     <a href="https://github.com/MollaMusicGroup/snag" rel="noopener">GitHub</a>
-    <a class="lang" href="/ar/changelog/" hreflang="ar" lang="ar" title="العربية" aria-label="العربية"><img src="/img/flags/eg.svg" width="24" height="16" alt=""></a>
   </nav>
+  <a class="lang" href="/ar/changelog/" hreflang="ar" lang="ar" title="العربية" aria-label="العربية"><img src="/img/flags/eg.svg" width="24" height="18" alt=""></a>
+  <button class="menu-btn" type="button" aria-controls="site-nav" aria-expanded="false" aria-label="Menu"><span></span><span></span></button>
 </header>
 
 <main>
@@ -39,17 +40,30 @@
       <p><a class="button" data-asset="auto" href="https://github.com/MollaMusicGroup/snag/releases/latest">Download the latest version</a></p></div>
   </section>
   <section class="cl-list">
+    <article class="cl-item" id="v1-9-1">
+      <header class="cl-meta">
+        <h2><a href="#v1-9-1">1.9.1</a></h2>
+        <span class="cl-latest">Latest</span>
+        <time datetime="2026-12-15">15 December 2026</time>
+        
+      </header>
+      <div class="cl-body"><ul>
+<li><strong>New dropdowns.</strong> Every menu in the panel (main button, audio format, downloads at the same time, subtitles, save to, site rules) now opens Snag&#39;s own list in the Molla style instead of the browser&#39;s grey menu. It works the same in dark and light, with the keyboard (arrows, Home/End, Enter, Esc, type to jump) and with screen readers.</li>
+<li>Slimmer scrollbars in the panel.</li>
+</ul>
+</div>
+    </article>
     <article class="cl-item" id="v1-9-0">
       <header class="cl-meta">
         <h2><a href="#v1-9-0">1.9.0</a></h2>
-        <span class="cl-latest">Latest</span>
+        
         <time datetime="2026-12-15">15 December 2026</time>
         
       </header>
       <div class="cl-body"><ul>
 <li><strong>One codebase, four packages.</strong> <code>scripts/build.mjs</code> builds <code>chrome</code> (GitHub release, all Chromium browsers via Load unpacked, self-updating), <code>chrome-webstore</code> (no YouTube, for the Chrome Web Store), <code>edge</code> (full build for Microsoft Edge, installed from GitHub), <code>opera</code> (Opera / Opera GX add-ons store) and <code>firefox</code> (Firefox 140+).</li>
 <li><strong>Firefox support.</strong> Offscreen work runs in an iframe inside the event page; the side panel becomes a sidebar; YouTube works through clients that don&#39;t need the JS challenge solver.</li>
-<li>Release automation: pushing a <code>v*</code> tag builds the Chrome, Edge and Firefox packages, signs Firefox when the Mozilla keys are set, and publishes the GitHub release with them, the source and <code>latest.json</code>. Snag&#39;s updater installs <code>snag-edge</code> on Edge and <code>snag-chrome</code> elsewhere.</li>
+<li>Release automation: every push to <code>main</code> with a new version (or a <code>v*</code> tag) builds the Chrome, Edge and Firefox packages, signs Firefox when the Mozilla keys are set, and publishes the GitHub release with them, the source and <code>latest.json</code>. Snag&#39;s updater installs <code>snag-edge</code> on Edge and <code>snag-chrome</code> elsewhere.</li>
 <li>Installation guides in English (docs/INSTALLATION.md) and Arabic (docs/INSTALLATION.ar.md) with step-by-step animations for Chrome, Edge, Opera, Opera GX and Firefox.</li>
 <li><strong>Media tab with Current tab / All tabs.</strong> &quot;This page&quot; is now <strong>Media</strong>. It opens on the current tab; switch to <strong>All tabs</strong> to see everything found in every open tab, grouped by tab with <strong>Go to tab</strong>. Download, hide and clear act on the right tab.</li>
 <li><strong>Downloads redesign.</strong> A summary strip shows how many are downloading, total speed, how many are waiting and time left, with <strong>Pause all / Resume all</strong>. Search by name or site, and a list grouped into In progress, Today, Yesterday and Earlier.</li>

@@ -9,6 +9,18 @@
   const label = { chrome: 'Chrome', edge: 'Edge', firefox: 'Firefox', opera: 'Opera', 'opera-gx': 'Opera GX' }[browser];
   const asset = { chrome: 'chrome', opera: 'chrome', 'opera-gx': 'chrome', edge: 'edge', firefox: 'firefox' }[browser];
 
+  // phone menu
+  const menuBtn = document.querySelector('.menu-btn');
+  const top = document.querySelector('.top');
+  if (menuBtn && top) {
+    const setMenu = open => { top.classList.toggle('menu-open', open); menuBtn.setAttribute('aria-expanded', String(open)); };
+    menuBtn.addEventListener('click', () => setMenu(!top.classList.contains('menu-open')));
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && top.classList.contains('menu-open')) { setMenu(false); menuBtn.focus(); } });
+    document.addEventListener('click', e => { if (!top.contains(e.target)) setMenu(false); });
+    document.querySelectorAll('#site-nav a').forEach(a => a.addEventListener('click', () => setMenu(false)));
+    matchMedia('(min-width: 721px)').addEventListener('change', e => { if (e.matches) setMenu(false); });
+  }
+
   // the hero recording: paused with controls for people who asked for less motion
   const demo = document.getElementById('demo');
   if (demo && matchMedia('(prefers-reduced-motion: reduce)').matches) { demo.removeAttribute('autoplay'); demo.pause(); demo.controls = true; }

@@ -2,6 +2,9 @@
 import { BUILD, getSettings, saveSettings, formatBytes, formatDuration, applyTemplate, sanitizeFolder, folderFor, smartTags, normalizeHostPattern, hostBlocked, settingsFor } from '../shared.js';
 import { getDirHandle, setDirHandle, clearDirHandle, dirPermission } from '../fsdir.js';
 import { openPreview, stopPreview } from './preview.js';
+import { watchSelects } from './dropdown.js';
+
+watchSelects();
 
 const $ = (s, r = document) => r.querySelector(s);
 // Builds markup through DOMParser instead of innerHTML. Every dynamic value in these templates is escaped with escapeHtml().

@@ -28,6 +28,7 @@ const T = {
     dir: 'ltr', home: '/', prefix: '',
     nav: [['How it works', '/#how'], ['Install', '/install/'], ['What’s new', '/changelog/'], ['GitHub', REPO]],
     flag: ['eg', 'العربية', 'ar'],
+    menu: 'Menu',
     builtBy: 'Built by', releases: 'Releases', whatsNew: 'What’s new', problem: 'Report a problem',
     installTitle: 'Install Snag', installDesc: 'How to install Snag in Chrome, Edge, Opera, Opera GX and Firefox, step by step.',
     pick: 'Your browser', download: b => `Download for ${b}`,
@@ -38,7 +39,8 @@ const T = {
   ar: {
     dir: 'rtl', home: '/ar/', prefix: '/ar',
     nav: [['كيف يعمل', '/ar/#how'], ['التثبيت', '/ar/install/'], ['الجديد', '/ar/changelog/'], ['GitHub', REPO]],
-    flag: ['gb', 'English', 'en'],
+    flag: ['us', 'English', 'en'],
+    menu: 'القائمة',
     builtBy: 'من تطوير', releases: 'الإصدارات', whatsNew: 'الجديد', problem: 'الإبلاغ عن مشكلة',
     installTitle: 'تثبيت Snag', installDesc: 'خطوات تثبيت Snag في Chrome و Edge و Opera و Opera GX و Firefox.',
     pick: 'متصفحك', download: b => `تنزيل لـ ${b}`,
@@ -114,10 +116,11 @@ export function header(lang, path) {
   const links = t.nav.map(([l, h]) => `<a href="${h}"${h === path ? ' aria-current="page"' : ''}${/^https?:/.test(h) ? ' rel="noopener"' : ''}>${esc(l)}</a>`);
   return `<header class="top">
   <a class="brand" href="${t.home}"><img src="/img/icon.png" width="28" height="28" alt="">Snag</a>
-  <nav>
+  <nav id="site-nav" aria-label="${esc(t.menu)}">
     ${links.join('\n    ')}
-    <a class="lang" href="${otherPath(lang, path)}" hreflang="${code}" lang="${code}" title="${name}" aria-label="${name}"><img src="/img/flags/${flag}.svg" width="24" height="16" alt=""></a>
   </nav>
+  <a class="lang" href="${otherPath(lang, path)}" hreflang="${code}" lang="${code}" title="${name}" aria-label="${name}"><img src="/img/flags/${flag}.svg" width="24" height="18" alt=""></a>
+  <button class="menu-btn" type="button" aria-controls="site-nav" aria-expanded="false" aria-label="${esc(t.menu)}"><span></span><span></span></button>
 </header>`;
 }
 
