@@ -3,6 +3,8 @@
   "version": "1.9.0",
   "private": true,
   "license": "GPL-3.0-or-later",
+  "homepage": "https://snag.mollamusic.co",
+  "repository": "github:MollaMusicGroup/snag",
   "description": "Snag — Media Downloader browser extension by Molla Music Group",
   "type": "module",
   "scripts": {

@@ -2,7 +2,7 @@
 
 Finds the video and audio playing on any page and saves it: plain files, HLS and DASH streams up to 4K, YouTube videos, playlists and channels. Converts audio to WAV, FLAC or MP3 (44.1 kHz / 16-bit, MP3 at 320 kbps), clips, tags, cover art, subtitles. Everything runs in the browser, no account, no tracking.
 
-Built by Molla Music Group.
+Built by Molla Music Group. Website: [snag.mollamusic.co](https://snag.mollamusic.co)
 
 ## Install
 
@@ -31,6 +31,7 @@ Load `src/` unpacked for development; it behaves like the full `chrome` build.
 |---|---|
 | [CLAUDE.md](CLAUDE.md) | Working rules, layout, conventions (for people and AI assistants) |
 | [docs/INSTALLATION.md](docs/INSTALLATION.md), [docs/INSTALLATION.ar.md](docs/INSTALLATION.ar.md) | Manual install (English, Arabic) for Chrome, Edge, Opera, Opera GX, Firefox (with GIFs) |
+| [docs/WEBSITE.md](docs/WEBSITE.md) | The snag.mollamusic.co site in `site/` and its Cloudflare Pages setup |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Contexts, messages, jobs, download paths, updater |
 | [docs/BROWSERS.md](docs/BROWSERS.md) | Support matrix, store policies, API differences, browsers to add |
 | [docs/YOUTUBE.md](docs/YOUTUBE.md) | Clients, solver, playlists, debugging |
