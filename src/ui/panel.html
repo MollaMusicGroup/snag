@@ -169,7 +169,7 @@
       <h3>Where files go</h3>
       <div class="radio-list" id="s-target">
         <label><input type="radio" name="target" value="downloads"><span><b>Downloads folder</b><small>Optionally inside a sub-folder</small></span></label>
-        <label><input type="radio" name="target" value="disk"><span><b>A folder you choose</b><small id="disk-name">No folder chosen yet</small></span></label>
+        <label id="opt-disk"><input type="radio" name="target" value="disk"><span><b>A folder you choose</b><small id="disk-name">No folder chosen yet</small></span></label>
         <label><input type="radio" name="target" value="ask"><span><b>Ask every time</b><small>Opens the system Save dialog</small></span></label>
       </div>
       <div class="row">
@@ -204,16 +204,17 @@
       <h3>Snag <span id="about-version"></span></h3>
       <p class="hint">Finds and downloads video and audio on the pages you visit. Everything included, no account, no tracking.</p>
     </div>
-    <div class="group" data-stab="about">
+    <div class="group" data-stab="about" id="grp-updates">
       <h3>Updates</h3>
-      <p class="hint">Snag installs new versions from its GitHub releases.</p>
-      <div class="rule-form upd-form">
+      <p class="hint" id="upd-hint">Snag checks its GitHub releases when the browser starts and once a day.</p>
+      <div class="rule-form upd-form" id="upd-repo-row">
         <input id="s-repo" type="text" placeholder="owner/repo on GitHub" spellcheck="false" aria-label="GitHub repo">
         <button class="btn-quiet" id="btn-check-upd">Check now</button>
       </div>
       <p class="hint" id="upd-status"></p>
+      <div class="row" id="upd-check-row" hidden><button class="btn-quiet" id="btn-check-upd2">Check now</button></div>
 <div class="feat-list">
-      <label class="switch"><input type="checkbox" id="s-upd-auto"><span class="knob"></span><span><b>Check every day</b><small>Shows a notification when a new version is out</small></span></label>
+      <label class="switch" id="upd-auto-row"><input type="checkbox" id="s-upd-auto"><span class="knob"></span><span><b>Install updates inside Snag</b><small>Off: Snag tells you when a new version is out and links to the download page</small></span></label>
       </div>
     </div>
     <div class="group" data-stab="about">

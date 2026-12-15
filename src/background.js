@@ -1,5 +1,5 @@
 /*! Snag — Media Downloader · © 2026 Molla Music Group. All rights reserved. Built by Molla Music Group. */
-import { getSettings, saveSettings, applyTemplate, sanitizeFolder, sanitizeName, hostOf, folderFor, smartTags, hostBlocked, settingsFor, DEFAULT_SETTINGS } from './shared.js';
+import { BUILD, effectiveSettings, getSettings, saveSettings, applyTemplate, sanitizeFolder, sanitizeName, hostOf, folderFor, smartTags, hostBlocked, settingsFor, DEFAULT_SETTINGS } from './shared.js';
 
 /* settings cache (webRequest listeners need answers synchronously) */
 let S = { ...DEFAULT_SETTINGS };
@@ -7,37 +7,47 @@ const settingsReady = getSettings().then(v => { S = v; syncContextMenu(); });
 chrome.storage.onChanged.addListener((ch, area) => {
   if (area !== 'local' || !ch.settings) return;
   const before = S;
-  S = { ...DEFAULT_SETTINGS, ...(ch.settings.newValue || {}) };
+  S = effectiveSettings(ch.settings.newValue);
   if (before.featContextMenu !== S.featContextMenu) syncContextMenu();
   if (JSON.stringify(before.blocklist) !== JSON.stringify(S.blocklist) || before.featYouTube !== S.featYouTube || before.featStreams !== S.featStreams
       || before.featFiles !== S.featFiles || before.featPlaylists !== S.featPlaylists) purgeDisallowed();
-  if (before.updateRepo !== S.updateRepo && S.updateRepo) runUpdateCheck();
+  if (BUILD.updateCheck && before.updateRepo !== S.updateRepo && S.updateRepo) runUpdateCheck({ quiet: true });
 });
 
-/* ───────────── self-update (GitHub releases) ───────────── */
-async function runUpdateCheck() {
+/* ───────────── updates (GitHub releases) ─────────────
+   Every build with BUILD.updateCheck reads latest.json from the latest GitHub release when the browser starts
+   and once a day. A newer version raises a notification (again after 20 h while it's still pending) and a banner
+   in the panel. With the self-updater on, the button installs; otherwise it opens the release page to download. */
+const canSelfInstall = () => BUILD.selfUpdate && S.updateAuto !== false;
+async function runUpdateCheck({ quiet = false } = {}) {
+  if (!BUILD.updateCheck) return null;
   await settingsReady;
   if (!S.updateRepo) return null;
   const res = await checkForUpdate(S.updateRepo);
-  if (res.newer && S.notify !== false && res.notifiedFor !== res.latest.version) {
+  const due = res.notifiedFor !== res.latest?.version || Date.now() - (res.notifiedAt || 0) > 20 * 3600e3;
+  if (res.newer && !quiet && due) {
+    const install = canSelfInstall();
     chrome.notifications.create('update', {
       type: 'basic', iconUrl: 'icons/icon128.png', title: `Snag ${res.latest.version} is out`,
-      message: 'Click to install the update.', priority: 1,
+      message: install ? 'Click to install the update.' : 'Click to download the new version.', priority: 1,
+      ...(BUILD.target === 'firefox' ? {} : { buttons: [{ title: install ? 'Install update' : 'Download' }] }),
     });
-    await chrome.storage.local.set({ update: { ...res, notifiedFor: res.latest.version } });
+    await chrome.storage.local.set({ update: { ...res, notifiedFor: res.latest.version, notifiedAt: Date.now() } });
   }
   chrome.action.setBadgeText({ text: res.newer ? '↑' : '' }).catch(() => {});
   return res;
 }
 function scheduleUpdateChecks() {
-  if (S.updateAuto && S.updateRepo) chrome.alarms.create('snag-update', { delayInMinutes: 1, periodInMinutes: 24 * 60 });
-  else chrome.alarms.clear('snag-update');
+  if (!BUILD.updateCheck) return;
+  chrome.alarms.create('snag-update', { periodInMinutes: 24 * 60 });
 }
-chrome.alarms.onAlarm.addListener(a => { if (a.name === 'snag-update') runUpdateCheck(); });
-chrome.storage.onChanged.addListener((ch, area) => {
-  if (area === 'local' && ch.settings) { const o = ch.settings.oldValue || {}, n = ch.settings.newValue || {}; if (o.updateAuto !== n.updateAuto || o.updateRepo !== n.updateRepo) scheduleUpdateChecks(); }
-});
-const openUpdater = () => chrome.tabs.create({ url: chrome.runtime.getURL('ui/update.html') });
+chrome.alarms?.onAlarm.addListener(a => { if (a.name === 'snag-update') runUpdateCheck(); });
+async function openUpdate() {
+  const u = (await chrome.storage.local.get('update')).update;
+  if (canSelfInstall()) return chrome.tabs.create({ url: chrome.runtime.getURL('ui/update.html') });
+  return chrome.tabs.create({ url: u?.latest?.page || `https://github.com/${S.updateRepo}/releases/latest` });
+}
+const openUpdater = openUpdate;
 
 /* which site each tab is on — for the blacklist */
 const tabHost = new Map();
@@ -389,6 +399,7 @@ const uaRule = (id, ua, condition, strip = true) => ({
     ...(strip ? [{ header: 'origin', operation: 'remove' }, { header: 'referer', operation: 'remove' }] : [])] }
 });
 async function installStaticRules() {
+  if (!BUILD.youtube) return;
   await chrome.declarativeNetRequest.updateSessionRules({
     removeRuleIds: [1, 2, 3, 4, 5, 6],
     addRules: [
@@ -437,6 +448,7 @@ async function solveYt(d) { // mutates d.video / d.audio
 // pre-process YouTube's player code once (the first solve on a fresh player can take a while)
 const warmed = new Set();
 function warmSolver(playerUrl) {
+  if (!BUILD.solver) return;
   if (!playerUrl || warmed.has(playerUrl)) return;
   warmed.add(playerUrl);
   ensureOffscreen().then(() => chrome.runtime.sendMessage({ target: 'offscreen', type: 'yt-solve', playerUrl, n: ['warmupwarmupwarmup'], sig: [] })).catch(() => warmed.delete(playerUrl));
@@ -461,6 +473,7 @@ async function buildYtItem(tabId, d, { forBatch = false } = {}) {
   if (ordered.some(needsSolve)) warmSolver(ordered.find(needsSolve).playerUrl);   // prepare the solver in the background for next time
   const notes = d.reason ? [d.reason] : [];
   for (const cand of ordered) {
+    if (!BUILD.solver && needsSolve(cand)) { notes.push(`${cand.source}: needs YouTube's challenge solver, which this browser can't run`); continue; }
     const c = { ...cand };
     try {
       const err = await solveYt(c);
@@ -574,7 +587,8 @@ async function snagDownload(opts) {
   setTimeout(() => pendingNames.delete(opts.url), 5 * 60 * 1000);
   return chrome.downloads.download(opts);
 }
-chrome.downloads.onDeterminingFilename.addListener((item, suggest) => {
+// Chromium only; Firefox keeps the filename passed to downloads.download().
+chrome.downloads.onDeterminingFilename?.addListener((item, suggest) => {
   const name = item.byExtensionId === chrome.runtime.id && (pendingNames.get(item.url) || pendingNames.get(item.finalUrl));
   if (name) { pendingNames.delete(item.url); suggest({ filename: name, conflictAction: 'uniquify' }); }
   else suggest();
@@ -629,7 +643,22 @@ async function removeRefererRules(jobId) {
   chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: ids }).catch(() => {});
 }
 
+// Firefox has no offscreen API, but its background is an event page with a DOM, so offscreen.html runs in an iframe there.
+let offFrame = null;
+async function ensureOffscreenFrame() {
+  if (offFrame?.isConnected) {
+    const alive = await withTimeout(chrome.runtime.sendMessage({ target: 'offscreen', type: 'ping' }), 3000, 'ping').catch(() => false);
+    if (alive) return;
+    offFrame.remove();
+  }
+  offFrame = document.createElement('iframe');
+  offFrame.src = chrome.runtime.getURL('offscreen.html');
+  const loaded = new Promise(res => offFrame.addEventListener('load', res, { once: true }));
+  document.body.append(offFrame);
+  await loaded;
+}
 async function ensureOffscreen() {
+  if (!chrome.offscreen) return ensureOffscreenFrame();
   if (await chrome.offscreen.hasDocument?.()) {
     const alive = await withTimeout(chrome.runtime.sendMessage({ target: 'offscreen', type: 'ping' }), 3000, 'ping').catch(() => false);
     if (alive) return;
@@ -889,8 +918,9 @@ async function finishJob(job, patch) {
     });
   }
 }
+chrome.notifications.onButtonClicked?.addListener(nid => { if (nid === 'update') { chrome.notifications.clear('update'); openUpdate(); } });
 chrome.notifications.onClicked.addListener(async nid => {
-  if (nid === 'update') { chrome.notifications.clear('update'); return openUpdater(); }
+  if (nid === 'update') { chrome.notifications.clear('update'); return openUpdate(); }
   if (!nid.startsWith('job-')) return;
   const job = (await loadJobs()).find(j => j.id === nid.slice(4));
   if (job?.downloadId) chrome.downloads.show(job.downloadId);
@@ -1016,10 +1046,10 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
         return true;
       case 'yt-info': if (sender.tab && S.featYouTube && !pageBlocked(sender.tab.id)) await addYtItem(sender.tab.id, { ...msg.data, docs: sender.documentId ? [sender.documentId] : [] }); return true;
       case 'yt-refresh': if (msg.tabId) chrome.tabs.sendMessage(msg.tabId, { type: 'yt-refresh' }).catch(() => {}); return true;
-      case 'update-check': return await runUpdateCheck();
-      case 'update-open': await openUpdater(); return true;
+      case 'update-check': return await runUpdateCheck({ quiet: !!msg.quiet });
+      case 'update-open': await openUpdate(); return true;
       case 'openSidePanel':
-        await chrome.sidePanel.open({ windowId: msg.windowId });
+        await chrome.sidePanel?.open({ windowId: msg.windowId });
         return true;
     }
   })().then(reply, e => reply({ error: e.message }));
@@ -1044,7 +1074,7 @@ async function recoverJobs() {
   persistJobs(true);
   schedule();
 }
-chrome.runtime.onStartup.addListener(async () => { await recoverJobs(); await settingsReady; scheduleUpdateChecks(); });
+chrome.runtime.onStartup.addListener(async () => { await recoverJobs(); await settingsReady; scheduleUpdateChecks(); runUpdateCheck(); });
 
 chrome.runtime.onInstalled.addListener(async () => {
   // one-time migration to 1.8: audio copy off by default; per-site folders become site rules
@@ -1057,9 +1087,8 @@ chrome.runtime.onInstalled.addListener(async () => {
   syncContextMenu();
   await recoverJobs();
   await settingsReady; scheduleUpdateChecks();
-  // just updated: forget the old "update available" state
-  const u = (await chrome.storage.local.get('update')).update;
-  if (u) runUpdateCheck();
+  // installed or just updated: refresh the update state without a notification
+  runUpdateCheck({ quiet: true });
 });
 
 chrome.contextMenus.onClicked.addListener(async (info, tab) => {

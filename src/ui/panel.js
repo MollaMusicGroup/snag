@@ -1,9 +1,12 @@
 /*! Snag — Media Downloader · © 2026 Molla Music Group. All rights reserved. Built by Molla Music Group. */
-import { getSettings, saveSettings, formatBytes, formatDuration, applyTemplate, sanitizeFolder, folderFor, smartTags, normalizeHostPattern, hostBlocked, settingsFor } from '../shared.js';
+import { BUILD, getSettings, saveSettings, formatBytes, formatDuration, applyTemplate, sanitizeFolder, folderFor, smartTags, normalizeHostPattern, hostBlocked, settingsFor } from '../shared.js';
 import { getDirHandle, setDirHandle, clearDirHandle, dirPermission } from '../fsdir.js';
 import { openPreview, stopPreview } from './preview.js';
 
 const $ = (s, r = document) => r.querySelector(s);
+// Builds markup through DOMParser instead of innerHTML. Every dynamic value in these templates is escaped with escapeHtml().
+const parseHTML = str => [...new DOMParser().parseFromString(`<body>${str}</body>`, 'text/html').body.childNodes];
+const setHTML = (el, str) => el.replaceChildren(...parseHTML(str));
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const send = msg => chrome.runtime.sendMessage(msg);
 const mode = new URLSearchParams(location.search).get('mode') || 'popup';
@@ -38,6 +41,7 @@ function paintUpdate(u) {
   const newer = !!(u?.newer && u.latest);
   $('#upd-banner').hidden = !newer;
   if (newer) $('#upd-banner-v').textContent = `Snag ${u.latest.version}`;
+  $('#btn-upd-open').textContent = BUILD.selfUpdate && settings?.updateAuto !== false ? 'Update' : 'Download';
   const st = $('#upd-status');
   st.classList.toggle('err', !!u?.error);
   if (!settings?.updateRepo) st.textContent = 'Add the repo to turn updates on.';
@@ -55,6 +59,10 @@ $('#btn-check-upd').onclick = async () => {
   const u = await send({ type: 'update-check' });
   paintUpdate(u);
   if (u?.newer) send({ type: 'update-open' });
+};
+$('#btn-check-upd2').onclick = async () => {
+  $('#upd-status').classList.remove('err'); $('#upd-status').textContent = 'Checking…';
+  paintUpdate(await send({ type: 'update-check', quiet: true }));
 };
 $('#s-repo').onchange = async e => { const repo = repoOf(e.target.value); if (repo || !e.target.value.trim()) await update({ updateRepo: repo }); };
 $('#s-upd-auto').onchange = e => update({ updateAuto: e.target.checked });
@@ -77,8 +85,21 @@ function show(view) {
   $$('.view').forEach(v => v.classList.toggle('active', v.id === 'view-' + view));
 }
 $$('.tab, .tab-icon').forEach(b => b.onclick = () => show(b.dataset.view));
+// Chromium: sidePanel. Firefox: sidebarAction (must be opened straight from the click). Opera: neither from code.
+/* what this build / browser can do */
+if (!BUILD.updateCheck) { $('#grp-updates').hidden = true; $('#upd-banner').classList.add('never'); }
+if (!BUILD.selfUpdate) $('#upd-auto-row').hidden = true;
+if (BUILD.repo) { $('#upd-repo-row').hidden = true; $('#upd-check-row').hidden = false; $('#upd-hint').textContent = `Snag checks github.com/${BUILD.repo} for new versions when the browser starts and once a day.`; }
+if (!window.showDirectoryPicker) { $('#opt-disk').hidden = true; $('#btn-pick').parentElement.hidden = true; }
+if (!BUILD.youtube) $$('[data-feat="featYouTube"], [data-feat="featPlaylists"]').forEach(i => i.closest('label').remove());
+const sidebar = globalThis.browser?.sidebarAction || chrome.sidebarAction;
+if (!chrome.sidePanel && !sidebar?.open) $('#btn-side').hidden = true;
 $('#btn-side').onclick = async () => {
-  try { await chrome.sidePanel.open({ windowId }); window.close(); } catch (e) { toast('Side panel unavailable'); }
+  try {
+    if (chrome.sidePanel) await chrome.sidePanel.open({ windowId });
+    else await sidebar.open();
+    window.close();
+  } catch (e) { toast('Side panel unavailable'); }
 };
 
 /* ───────────── media list ───────────── */
@@ -150,7 +171,7 @@ const fmtTime = t => t == null ? '' : formatDuration(t) || '0:00';
 
 function renderReport(box, r, spectrogram) {
   const n = (v, unit, dp = 1) => v == null || !isFinite(v) ? '—' : `${Number(v).toFixed(dp)}${unit}`;
-  box.innerHTML = `
+  setHTML(box, `
     <p class="verdict ${r.verdict?.level || ''}"></p>
     ${spectrogram ? `<img alt="Spectrogram: frequency over time">` : ''}
     <div class="stats">
@@ -161,7 +182,7 @@ function renderReport(box, r, spectrogram) {
       <div class="stat"><b>${escapeHtml(r.key || '—')}</b><small>key${r.camelot ? ' · ' + r.camelot : ''}</small></div>
       <div class="stat"><b>${n(r.lra, ' LU')}</b><small>loudness range</small></div>
     </div>
-    <p class="pv-status">${escapeHtml([r.codec, r.sampleRate ? (r.sampleRate / 1000).toFixed(1) + ' kHz' : ''].filter(Boolean).join(', '))}. Spotify and Apple Music play at about −14 LUFS; true peak should stay under −1 dB.</p>`;
+    <p class="pv-status">${escapeHtml([r.codec, r.sampleRate ? (r.sampleRate / 1000).toFixed(1) + ' kHz' : ''].filter(Boolean).join(', '))}. Spotify and Apple Music play at about −14 LUFS; true peak should stay under −1 dB.</p>`);
   box.querySelector('.verdict').textContent = r.verdict?.label || '';
   if (spectrogram) box.querySelector('img').src = spectrogram;
 }
@@ -327,7 +348,7 @@ function paintCard(card, m) {
   const warn = $('.warn', card);
   warn.hidden = !noStreams && !m.drm;
   if (m.drm) warn.textContent = 'This one is copy-protected (DRM), so it can’t be saved.';
-  else if (noStreams) warn.innerHTML = `YouTube didn’t hand over this video${m.reason ? ` (${escapeHtml(m.reason.split(' · ')[0])})` : ''}. <button class="text-btn yt-retry">Try again</button>`;
+  else if (noStreams) setHTML(warn, `YouTube didn’t hand over this video${m.reason ? ` (${escapeHtml(m.reason.split(' · ')[0])})` : ''}. <button class="text-btn yt-retry">Try again</button>`);
   const off = !!m.drm || noStreams;
   $('.go', card).disabled = off; $('.caret', card).disabled = off;
   if (off) { $('.go-label', card).textContent = 'Can’t download'; $('.go-q', card).textContent = ''; $('.go-size', card).textContent = ''; return; }
@@ -567,7 +588,7 @@ function eta(sec) {
 function actionBtn(icon, title, fn) {
   const b = document.createElement('button');
   b.className = 'icon-btn'; b.title = title; b.setAttribute('aria-label', title);
-  b.innerHTML = `<svg viewBox="0 0 24 24" width="16" height="16">${icon}</svg>`;
+  setHTML(b, `<svg viewBox="0 0 24 24" width="16" height="16">${icon}</svg>`);
   b.onclick = fn; return b;
 }
 const IC = {
@@ -624,11 +645,11 @@ function renderJobs() {
 
     const { received, total, approx, speed } = jobProgress(j);
     const where = j.target === 'disk' ? (j.savedPath ? j.savedPath.split('/').slice(0, -1).join('/') : (dirHandle?.name || 'Disk folder')) : (j.saveAs ? 'Chosen location' : 'Downloads' + (j.folder ? '/' + j.folder : ''));
-    const phase = j.phase === 'converting' ? ` — ${j.phaseLabel || 'Converting'} ${Math.round((j.convertPct || 0) * 100)}%`
+    const phase = j.phase === 'converting' ? ` — ${escapeHtml(j.phaseLabel || 'Converting')} ${Math.round((j.convertPct || 0) * 100)}%`
       : j.phase === 'saving' ? ' — saving' : j.phase === 'audio' ? ' (audio stream)' : j.phase === 'video' && j.kind === 'yt' ? ' (video stream)' : j.phase === 'live' ? ' (recording live)' : '';
-    $('.j-sub', card).innerHTML = `<span class="st ${j.state}">${STATE_LABEL[j.state] || j.state}${j.state === 'downloading' ? phase : ''}</span> · ${j.state === 'done' && j.outputs?.length > 1 ? escapeHtml(j.outputs.map(o => o.split(' ')[0].toUpperCase()).join(' + ')) + ' · ' : ''}${j.quality ? escapeHtml(j.quality) + ' · ' : ''}${escapeHtml(where)}${j.error ? ' · ' + escapeHtml(j.error) : ''}${j.note ? ' · ' + escapeHtml(j.note) : ''}`;
+    setHTML($('.j-sub', card), `<span class="st ${j.state}">${STATE_LABEL[j.state] || j.state}${j.state === 'downloading' ? phase : ''}</span> · ${j.state === 'done' && j.outputs?.length > 1 ? escapeHtml(j.outputs.map(o => o.split(' ')[0].toUpperCase()).join(' + ')) + ' · ' : ''}${j.quality ? escapeHtml(j.quality) + ' · ' : ''}${escapeHtml(where)}${j.error ? ' · ' + escapeHtml(j.error) : ''}${j.note ? ' · ' + escapeHtml(j.note) : ''}`);
 
-    if (j.batch) $('.j-sub', card).insertAdjacentHTML('afterbegin', `<span class="j-batch">${j.batch.index} of ${j.batch.of} · </span>`);
+    if (j.batch) $('.j-sub', card).prepend(...parseHTML(`<span class="j-batch">${j.batch.index} of ${j.batch.of} · </span>`));
     if (j.state === 'queued') $('.j-sub .st', card).textContent = j.ytPending ? 'Waiting — links fetched when it starts' : (j.notBefore > Date.now() ? 'Retrying soon' : 'Waiting for a free slot');
     const rep = $('.j-report', card);
     rep.hidden = !j.analysis;
@@ -660,7 +681,7 @@ function renderJobs() {
     if (j.state === 'done') bytes = `<b>${formatBytes(total || received)}</b>`;
     else bytes = `<b>${received ? formatBytes(received) : '0 B'}</b> of ${totalTxt}${total ? ` · ${pct.toFixed(pct < 10 ? 1 : 0)}%` : ''}`;
     if (j.segTotal && ACTIVE.has(j.state)) bytes += ` · ${j.segDone}/${j.segTotal} parts`;
-    $('.j-bytes', card).innerHTML = bytes;
+    setHTML($('.j-bytes', card), bytes);
     let rate = '';
     if (j.state === 'downloading' && j.phase === 'converting') {
       $('.meter i', card).style.width = ledWidth((j.convertPct || 0) * 100, bar);
@@ -726,7 +747,6 @@ async function loadJobs() { jobs = (await chrome.storage.local.get('jobs')).jobs
 function renderSettings() {
   if (document.activeElement !== $('#s-repo')) $('#s-repo').value = settings.updateRepo || '';
   $('#s-upd-auto').checked = settings.updateAuto !== false;
-  $('#s-upd-auto').disabled = !settings.updateRepo;
   $('#s-template').value = settings.nameTemplate;
   $('#tpl-preview').textContent = applyTemplate(settings.nameTemplate, { title: 'Big Buck Bunny', site: 'example.com', quality: '1080p', ext: 'mp4' }) + '.mp4';
   $$('#s-target input').forEach(r => { r.checked = r.value === settings.target; r.disabled = r.value === 'disk' && !dirHandle; });
@@ -759,7 +779,7 @@ function renderSettings() {
     el.append(actionBtn(IC.x, 'Remove rule', () => update({ siteRules: settings.siteRules.filter((_, k) => k !== i) })));
     rules.append(el);
   });
-  $('#recent-folders').innerHTML = settings.recentFolders.map(f => `<option value="${escapeHtml(f)}">`).join('');
+  setHTML($('#recent-folders'), settings.recentFolders.map(f => `<option value="${escapeHtml(f)}">`).join(''));
 }
 async function update(patch) { settings = await saveSettings(patch); renderSettings(); }
 
@@ -822,7 +842,7 @@ chrome.storage.onChanged.addListener((ch, area) => {
   }
   if (area === 'local' && ch.jobs) { jobs = ch.jobs.newValue || []; renderJobs(); }
   if (area === 'local' && ch.update) paintUpdate(ch.update.newValue);
-  if (area === 'local' && ch.settings) { settings = { ...settings, ...ch.settings.newValue }; }
+  if (area === 'local' && ch.settings) { settings = { ...settings, ...ch.settings.newValue }; chrome.storage.local.get('update').then(r => paintUpdate(r.update)); }
 });
 if (mode !== 'tab') {
   chrome.tabs.onActivated.addListener(() => { if (scope === 'current') { cardState.clear(); $('#media-list').innerHTML = ''; } loadMedia(); });
@@ -832,7 +852,11 @@ if (mode !== 'tab') {
 
 (async () => {
   settings = await getSettings();
-  chrome.storage.local.get('update').then(r => paintUpdate(r.update));
+  chrome.storage.local.get('update').then(r => {
+    paintUpdate(r.update);
+    // opening the panel refreshes a stale check (latest.json is tiny), without another notification
+    if (BUILD.updateCheck && Date.now() - (r.update?.checkedAt || 0) > 6 * 3600e3) send({ type: 'update-check', quiet: true });
+  });
   applyTheme(settings.theme || 'system');
   dirHandle = await getDirHandle();
   renderSettings();

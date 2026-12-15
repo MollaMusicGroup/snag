@@ -1,4 +1,6 @@
 /*! Snag — Media Downloader · © 2026 Molla Music Group. All rights reserved. Built by Molla Music Group. */
+import { BUILD } from './build-info.js';
+export { BUILD };
 // Shared helpers for background, offscreen and UI.
 
 export const DEFAULT_SETTINGS = {
@@ -25,13 +27,20 @@ export const DEFAULT_SETTINGS = {
   siteFolders: [],                  // legacy — migrated into siteRules
   siteRules: [],                    // [{ host: '*.vimeo.com', folder, mode: ''|'video'|'audio', audioFormat: ''|..., alsoAudio: ''|'on'|'off' }]
   updateRepo: '',          // GitHub owner/repo that publishes Snag releases
-  updateAuto: true,        // check once a day
+  updateAuto: true,        // install updates inside Snag (selfUpdate builds); off = notify with a Download button
   recentFolders: []
 };
 
+/** Settings as the code should see them: stored values on top of defaults, minus what this build can't do. */
+export function effectiveSettings(stored) {
+  const s = { ...DEFAULT_SETTINGS, ...(stored || {}) };
+  if (!BUILD.youtube) { s.featYouTube = false; s.featPlaylists = false; }
+  if (!s.updateRepo) s.updateRepo = BUILD.repo || '';
+  return s;
+}
 export async function getSettings() {
   const { settings } = await chrome.storage.local.get('settings');
-  return { ...DEFAULT_SETTINGS, ...(settings || {}) };
+  return effectiveSettings(settings);
 }
 export async function saveSettings(patch) {
   const cur = await getSettings();
@@ -144,8 +153,11 @@ export function normalizeHostPattern(p) {
   return String(p || '').trim().toLowerCase()
     .replace(/^[a-z]+:\/\//, '').replace(/[/?#].*$/, '').replace(/:\d+$/, '').replace(/^www\./, '');
 }
+// Builds for stores that forbid YouTube downloading treat YouTube as a blocked site.
+const YT_HOST = /(^|\.)(youtube\.com|youtu\.be|youtube-nocookie\.com|googlevideo\.com|ytimg\.com)$/;
 export function hostBlocked(host, patterns) {
   host = String(host || '').toLowerCase().replace(/^www\./, '');
+  if (!BUILD.youtube && YT_HOST.test(host)) return true;
   if (!host || !patterns?.length) return false;
   return patterns.some(raw => {
     const p = normalizeHostPattern(raw);

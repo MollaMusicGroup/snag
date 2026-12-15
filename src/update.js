@@ -24,13 +24,33 @@ const gh = async path => {
   return r.json();
 };
 
-/** Latest published release (falls back to the newest tag when the repo has no releases). */
+const FLAVOUR = () => /\bEdg\//.test(navigator.userAgent) ? 'edge' : /firefox/i.test(navigator.userAgent) ? 'firefox' : 'chrome';
+
+/** latest.json, attached to every GitHub release by release.yml: no API rate limit, one small file. */
+async function latestJson(repo) {
+  const r = await fetch(`https://github.com/${repo}/releases/latest/download/latest.json`, { cache: 'no-store' }).catch(() => null);
+  if (!r?.ok) return null;
+  const j = await r.json().catch(() => null);
+  if (!j?.version) return null;
+  const a = j.assets || {};
+  return { version: verParts(j.version).join('.'), tag: j.tag, name: `Snag ${j.version}`, notes: String(j.notes || '').slice(0, 4000), date: j.date,
+           page: j.page || `https://github.com/${repo}/releases/latest`, zip: a[FLAVOUR()] || a.chrome || '', zipSize: 0 };
+}
+
+/** Latest published release: latest.json, else the GitHub API (falls back to the newest tag when the repo has no releases). */
 export async function latestRelease(repo) {
   repo = parseRepo(repo);
   if (!repo) throw new Error('Set the GitHub repo first, like owner/snag.');
+  const quick = await latestJson(repo);
+  if (quick) return quick;
   const rel = await gh(`${repo}/releases/latest`);
   if (rel) {
-    const asset = (rel.assets || []).find(a => /\.zip$/i.test(a.name));
+    // releases carry one package per browser; the self-updater takes the GitHub build for this browser
+    // (snag-edge-<v>.zip on Edge, snag-chrome-<v>.zip everywhere else)
+    const zips = (rel.assets || []).filter(a => /\.zip$/i.test(a.name));
+    const flavour = FLAVOUR() === 'edge' ? 'edge' : 'chrome';
+    const pick = f => zips.find(a => new RegExp(`^snag-${f}-\\d`, 'i').test(a.name));
+    const asset = pick(flavour) || pick('chrome') || zips.find(a => !/webstore|edge|firefox|opera|source/i.test(a.name));
     return {
       version: verParts(rel.tag_name || rel.name).join('.'), tag: rel.tag_name, name: rel.name || rel.tag_name,
       notes: (rel.body || '').slice(0, 4000), date: rel.published_at, page: rel.html_url,
