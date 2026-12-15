@@ -1,11 +1,21 @@
-# Snag — Media Downloader (v1.7)
+# Snag — Media Downloader (v1.8)
 
-© 2026 Molla Music Group. Built by Molla Music Group.
+Built by Molla.
 
 Install: unzip → chrome://extensions → Developer mode → "Load unpacked" → pick this folder
 (if you had v1.0 loaded, remove it first or click its reload ↻ button after replacing the folder).
 
-## New in 1.7
+## New in 1.8
+- YouTube: switching videos is detected without reloading (YouTube's navigation event + an address watcher for
+  Shorts swipes and other in-page changes); all YouTube clients are asked at once and ready-to-use links are shown
+  first, so a video appears in about a second; the link decoder warms up in the background; leaving a video clears its card.
+- "Save the audio as its own file" is now OFF by default (switched off once on update; turn it on in Features or per site).
+- Site rules (Settings → Sites): per-site main-button default, audio format, audio copy and folder, with the same
+  `site.com` / `*.site.com` patterns as blocked sites. Old per-site folders were moved into rules.
+- Snag logo back in the header; footer reads "Built by Molla"; About tab redesigned with a Sources table linking to
+  every open-source project used.
+
+## New in 1.7 (logo parts reverted in 1.8)
 - Molla logo in the header and About (light mode: logo-variant-3, dark mode: logo-variant-7 from brand.molla.me,
   downloaded once and kept for offline use; falls back to the Snag icon if the brand site can't be reached).
 - Settings split into tabs: General · Features · Files · Downloads · Blocked sites · About.

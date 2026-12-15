@@ -3,6 +3,7 @@
 window.addEventListener('message', e => {
   if (e.source !== window) return;
   if (e.data?.__snag === 'yt-info') chrome.runtime.sendMessage({ type: 'yt-info', data: e.data.data }).catch(() => {});
+  if (e.data?.__snag === 'yt-clear') chrome.runtime.sendMessage({ type: 'yt-clear' }).catch(() => {});
   if (e.data?.__snag === 'yt-list-available') chrome.runtime.sendMessage({ type: 'yt-list-available', data: e.data.data }).catch(() => {});
 });
 

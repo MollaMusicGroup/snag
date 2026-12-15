@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Snag — Media Downloader",
   "short_name": "Snag",
-  "version": "1.7.0",
+  "version": "1.8.0",
   "description": "Detects and downloads video and audio on any page — YouTube, 4K streams, audio conversion. Built by Molla Music Group.",
   "permissions": [
     "tabs",

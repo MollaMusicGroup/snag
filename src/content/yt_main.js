@@ -134,28 +134,27 @@
     let source = 'none', hlsUrl = null;
     const attempts = [], candidates = [];
     let candidatesCaptions = null, mfAlt = null;
+    // ask every client at once (sequential lookups made switching videos slow); keep yt-dlp's preference order for the results
     const order = loggedIn() ? ['tv_downgraded', 'visionos', 'tv_samsung'] : ['visionos', 'tv_samsung'];
-    for (const tag of order) {
-      try {
-        const { res: it, playerUrl: pu } = await innertube(id, tag);
-        const st = it?.playabilityStatus;
-        if (!vd.title && it?.videoDetails) Object.assign(vd, it.videoDetails);
-        if (!candidatesCaptions && it?.captions) candidatesCaptions = it.captions;
-        if (!mfAlt && it?.microformat) mfAlt = it.microformat.playerMicroformatRenderer;
-        if (st?.status !== 'OK') { attempts.push(`${tag}: ${st?.reason || st?.status || 'no answer'}`); continue; }
-        const f = pickFormats(it.streamingData);
-        if (f.audio.length || f.video.length) {
-          let pl = pu;
-          if (!pl && [...f.video, ...f.audio].some(x => x.n || x.s)) { const pid = playerId(); if (pid) pl = `${location.origin}/s/player/${pid}/player_ias.vflset/en_US/base.js`; }
-          candidates.push({ source: tag, playerUrl: pl, ...f });
-          if (![...f.video, ...f.audio].some(x => x.n || x.s)) break; // ready-to-use links: no need to ask further
-          continue;
-        }
-        if (it.streamingData?.hlsManifestUrl && !new URL(it.streamingData.hlsManifestUrl).pathname.includes('/n/')) {
-          hlsUrl = it.streamingData.hlsManifestUrl; source = tag + ' (HLS)'; break;
-        }
-        attempts.push(`${tag}: only SABR streams`);
-      } catch (e) { attempts.push(`${tag}: ${e.message}`); }
+    const answers = await Promise.all(order.map(tag => innertube(id, tag).then(r => ({ tag, ...r }), e => ({ tag, error: e }))));
+    for (const { tag, res: it, playerUrl: pu, error } of answers) {
+      if (error) { attempts.push(`${tag}: ${error.message}`); continue; }
+      const st = it?.playabilityStatus;
+      if (!vd.title && it?.videoDetails) Object.assign(vd, it.videoDetails);
+      if (!candidatesCaptions && it?.captions) candidatesCaptions = it.captions;
+      if (!mfAlt && it?.microformat) mfAlt = it.microformat.playerMicroformatRenderer;
+      if (st?.status !== 'OK') { attempts.push(`${tag}: ${st?.reason || st?.status || 'no answer'}`); continue; }
+      const f = pickFormats(it.streamingData);
+      if (f.audio.length || f.video.length) {
+        let pl = pu;
+        if (!pl && [...f.video, ...f.audio].some(x => x.n || x.s)) { const pid = playerId(); if (pid) pl = `${location.origin}/s/player/${pid}/player_ias.vflset/en_US/base.js`; }
+        candidates.push({ source: tag, playerUrl: pl, ...f });
+        continue;
+      }
+      if (!hlsUrl && it.streamingData?.hlsManifestUrl && !new URL(it.streamingData.hlsManifestUrl).pathname.includes('/n/')) {
+        hlsUrl = it.streamingData.hlsManifestUrl; source = tag + ' (HLS)'; continue;
+      }
+      attempts.push(`${tag}: only SABR streams`);
     }
     if (!candidates.length && !hlsUrl && web?.streamingData?.hlsManifestUrl) { hlsUrl = web.streamingData.hlsManifestUrl; source = 'web (HLS)'; }
     if (!candidates.length && web) {
@@ -178,11 +177,12 @@
 
   async function extract(force) {
     const id = videoIdFromUrl();
-    if (!id || busy || (id === lastId && !force)) return;
+    if (!id) { if (lastId) { lastId = null; window.postMessage({ __snag: 'yt-clear' }, location.origin); } return; }
+    if (busy || (id === lastId && !force)) return;
     busy = true; lastId = id;
     try {
       let web = null;
-      for (let i = 0; i < 20 && !(web = webResponse(id)); i++) await new Promise(r => setTimeout(r, 250));
+      for (let i = 0; i < 4 && !(web = webResponse(id)); i++) await new Promise(r => setTimeout(r, 250));
       const data = await Promise.race([collect(id, web), new Promise((_, rej) => setTimeout(() => rej(new Error('lookup timed out')), 60000))]);
       window.postMessage({ __snag: 'yt-info', data }, location.origin);
     } catch (e) { lastId = null; } finally {
@@ -271,6 +271,12 @@
 
   window.addEventListener('yt-navigate-finish', () => { extract(); setTimeout(announceList, 500); });
   window.addEventListener('message', e => { if (e.source === window && e.data?.__snag === 'yt-refresh') extract(true); });
+  let lastHref = location.href;
+  setInterval(() => {
+    if (location.href === lastHref) return;
+    lastHref = location.href;
+    setTimeout(() => { extract(); announceList(); }, 300);
+  }, 700);
   const boot = () => { extract(); setTimeout(announceList, 800); };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
   else boot();

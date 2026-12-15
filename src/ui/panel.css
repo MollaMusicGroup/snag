@@ -297,3 +297,21 @@ main { overflow-x: hidden; overscroll-behavior: contain; }
 .legal { font-size: 11.5px; color: var(--muted); text-align: center; margin: 6px 0 2px; }
 .seg.theme { width: 100%; }
 .seg.theme button { flex: 1; padding: 6px 0; }
+
+.sources { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.sources th { text-align: left; color: var(--muted); font-weight: 600; padding: 0 8px 6px 0; border-bottom: 1px solid var(--line); }
+.sources td { padding: 8px 8px 8px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+.sources tr:last-child td { border-bottom: 0; }
+.sources td:first-child { font-weight: 650; white-space: nowrap; }
+.sources td:nth-child(2) { color: var(--muted); }
+.sources td:last-child { white-space: nowrap; }
+.sources a { color: var(--accent-text); text-decoration: none; }
+.sources a:hover { text-decoration: underline; }
+.rule-form { display: grid; gap: 8px; }
+.rule-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.site-rule { display: flex; align-items: flex-start; gap: 6px; padding: 8px 4px 8px 10px; background: var(--night); border-radius: 9px; font-size: 12.5px; }
+.site-rule .sr-text { flex: 1; min-width: 0; }
+.site-rule b { display: block; font-weight: 650; }
+.site-rule small { color: var(--muted); }
+#site-rules { display: grid; gap: 4px; }
+#site-rules:empty { display: none; }

@@ -9,7 +9,7 @@ export const DEFAULT_SETTINGS = {
   hlsToMp4: true,
   defaultMode: 'video',             // 'video' | 'audio'
   audioFormat: 'original',          // 'original' (best, no re-encode) | 'wav' | 'flac' | 'mp3'  — conversions are 44.1 kHz / 16-bit, MP3 320 kbps
-  alsoAudio: true,                  // save a separate audio file with every video
+  alsoAudio: false,                 // save a separate audio file with every video (off unless turned on)
   embedCover: true,                 // put the thumbnail in MP3/FLAC/M4A as cover art                   // remux HLS .ts into .mp4
   concurrency: 6,                   // parallel segment downloads for HLS
   minSizeKB: 150,                   // hide detected files smaller than this (unknown sizes always shown)
@@ -22,7 +22,8 @@ export const DEFAULT_SETTINGS = {
   featPreview: true, featAudioCheck: false, featClip: true, featExtras: true, featTags: true, featContextMenu: true,
   theme: 'system',                  // 'system' | 'dark' | 'light'
   blocklist: [],                    // ['xxx.com', '*.xxx.com', 'ads*.example.*']                  // retry network failures twice
-  siteFolders: [],                  // [{ host: 'vimeo.com', folder: 'Snag/Vimeo' }]
+  siteFolders: [],                  // legacy — migrated into siteRules
+  siteRules: [],                    // [{ host: '*.vimeo.com', folder, mode: ''|'video'|'audio', audioFormat: ''|..., alsoAudio: ''|'on'|'off' }]
   recentFolders: []
 };
 
@@ -89,9 +90,27 @@ export function hostOf(url) {
   try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return ''; }
 }
 
+/** The site rule that applies to a host (most specific pattern wins). */
+export function ruleFor(settings, host) {
+  const rules = (settings.siteRules || []).filter(r => r.host && hostBlocked(host, [r.host]));
+  if (!rules.length) return null;
+  return rules.sort((a, b) => b.host.replace(/\*/g, '').length - a.host.replace(/\*/g, '').length)[0];
+}
+/** Settings with the matching site rule applied on top. */
+export function settingsFor(settings, host) {
+  const r = ruleFor(settings, host);
+  if (!r) return settings;
+  return { ...settings,
+    ...(r.folder ? { folder: r.folder } : {}),
+    ...(r.mode ? { defaultMode: r.mode } : {}),
+    ...(r.audioFormat ? { audioFormat: r.audioFormat } : {}),
+    ...(r.alsoAudio ? { alsoAudio: r.alsoAudio === 'on' } : {}) };
+}
 export function folderFor(settings, site) {
-  const rule = (settings.siteFolders || []).find(r => site === r.host || site.endsWith('.' + r.host));
-  return rule ? rule.folder : settings.folder;
+  const r = ruleFor(settings, site);
+  if (r?.folder) return r.folder;
+  const legacy = (settings.siteFolders || []).find(x => site === x.host || site.endsWith('.' + x.host));
+  return legacy ? legacy.folder : settings.folder;
 }
 
 /* ───── smart tags: "Artist, Artist2 - Track (feat. X) [Official Video] | العنوان" → { artist, title, year } ───── */

@@ -1,5 +1,5 @@
 /*! Snag — Media Downloader · © 2026 Molla Music Group. All rights reserved. Built by Molla Music Group. */
-import { getSettings, saveSettings, formatBytes, formatDuration, applyTemplate, sanitizeFolder, folderFor, smartTags, normalizeHostPattern, hostBlocked } from '../shared.js';
+import { getSettings, saveSettings, formatBytes, formatDuration, applyTemplate, sanitizeFolder, folderFor, smartTags, normalizeHostPattern, hostBlocked, settingsFor } from '../shared.js';
 import { getDirHandle, setDirHandle, clearDirHandle, dirPermission } from '../fsdir.js';
 import { openPreview, stopPreview } from './preview.js';
 
@@ -15,46 +15,11 @@ function applyTheme(pref) {
   const t = pref === 'light' || pref === 'dark' ? pref : (sysLight.matches ? 'light' : 'dark');
   document.documentElement.dataset.theme = t;
   try { localStorage.setItem('snag-theme', pref || 'system'); } catch {}
-  showLogo(t);
 }
 sysLight.addEventListener('change', () => applyTheme(settings?.theme || 'system'));
 // apply the last choice synchronously so the popup never flashes the wrong colours
 (() => { let pref = 'system'; try { pref = localStorage.getItem('snag-theme') || 'system'; } catch {}
   document.documentElement.dataset.theme = pref === 'light' || pref === 'dark' ? pref : (sysLight.matches ? 'light' : 'dark'); })();
-
-/* ───────────── Molla logo (fetched once, kept for offline use) ───────────── */
-const LOGOS = { light: 'https://brand.molla.me/logos/logo-variant-3.svg', dark: 'https://brand.molla.me/logos/logo-variant-7.svg' };
-async function logoFor(theme) {
-  const key = 'logo:' + theme;
-  const cached = (await chrome.storage.local.get(key))[key];
-  if (cached) return cached;
-  try {
-    const r = await fetch(LOGOS[theme], { cache: 'force-cache' });
-    const svg = r.ok ? await r.text() : '';
-    if (/<svg[\s>]/i.test(svg)) {
-      const url = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
-      chrome.storage.local.set({ [key]: url });
-      return url;
-    }
-  } catch {}
-  return LOGOS[theme];                                 // let <img> try the network directly
-}
-async function showLogo(theme) {
-  const url = await logoFor(theme);
-  for (const [id, withIcon] of [['brand-logo', true], ['about-logo', false]]) {
-    const img = document.getElementById(id);
-    if (!img) continue;
-    img.onload = () => {
-      img.hidden = false;
-      if (withIcon) { document.getElementById('brand-icon').hidden = true; document.querySelector('.brand .sep').hidden = false; }
-    };
-    img.onerror = () => {
-      img.hidden = true;
-      if (withIcon) { document.getElementById('brand-icon').hidden = false; document.querySelector('.brand .sep').hidden = true; }
-    };
-    img.src = url;
-  }
-}
 
 /* ───────────── settings sub-tabs ───────────── */
 function showSubtab(name) {
@@ -186,15 +151,18 @@ function choices(m) {
   return out;
 }
 
+const siteHost = m => { try { return new URL(m.pageUrl || m.url).hostname; } catch { return m.site || ''; } };
+const siteSettings = m => settingsFor(settings, siteHost(m));
 const cardState = new Map(); // item id → { mode, sel: {video, audio}, fmt, also, nameEdited }
 function stateOf(m) {
   if (!cardState.has(m.id)) {
     const cs = choices(m);
     const hasV = cs.some(c => c.mode === 'video'), hasA = cs.some(c => c.mode === 'audio');
+    const ss = siteSettings(m);
     cardState.set(m.id, {
-      mode: !hasV || (settings.defaultMode === 'audio' && hasA) ? 'audio' : 'video',
+      mode: !hasV || (ss.defaultMode === 'audio' && hasA) ? 'audio' : 'video',
       sel: { video: cs.find(c => c.mode === 'video')?.value, audio: cs.find(c => c.mode === 'audio')?.value },
-      fmt: settings.audioFormat, also: !!settings.alsoAudio, nameEdited: false
+      fmt: ss.audioFormat, also: !!ss.alsoAudio, nameEdited: false
     });
   }
   return cardState.get(m.id);
@@ -349,7 +317,8 @@ function paintCard(card, m) {
   if (!target.dataset.init) {
     target.dataset.init = '1';
     target.value = settings.target === 'disk' && !dirHandle ? 'downloads' : settings.target;
-    $('.folder', card).value = m.kind === 'ytlist' ? [folderFor(settings, 'youtube.com'), sanitizeFolder(m.title)].filter(Boolean).join('/') : folderFor(settings, m.site || '');
+    // folder field reflects the site's rule
+    $('.folder', card).value = m.kind === 'ytlist' ? [folderFor(settings, 'youtube.com'), sanitizeFolder(m.title)].filter(Boolean).join('/') : folderFor(settings, siteHost(m));
   }
   target.options[1].disabled = !dirHandle;
   syncFolderLabel(card);
@@ -655,11 +624,13 @@ function renderSettings() {
   $('#s-par').value = String(settings.maxParallel);
   $('#s-afmt').value = settings.audioFormat;
   const rules = $('#site-rules'); rules.innerHTML = '';
-  settings.siteFolders.forEach((r, i) => {
-    const el = document.createElement('div'); el.className = 'rule';
-    el.innerHTML = `<span><b></b> → </span>`;
-    el.querySelector('b').textContent = r.host; el.querySelector('span').append(r.folder || '(root)');
-    el.append(actionBtn(IC.x, 'Remove', () => update({ siteFolders: settings.siteFolders.filter((_, k) => k !== i) })));
+  const label = { video: 'Video', audio: 'Audio only', original: 'Original', mp3: 'MP3 320', wav: 'WAV', flac: 'FLAC', on: 'always', off: 'never' };
+  (settings.siteRules || []).forEach((r, i) => {
+    const el = document.createElement('div'); el.className = 'site-rule';
+    const bits = [r.mode && 'Main button: ' + label[r.mode], r.audioFormat && 'Format: ' + label[r.audioFormat], r.alsoAudio && 'Audio copy: ' + label[r.alsoAudio], r.folder && 'Folder: ' + r.folder].filter(Boolean);
+    el.innerHTML = '<div class="sr-text"><b></b><small></small></div>';
+    el.querySelector('b').textContent = r.host; el.querySelector('small').textContent = bits.join(' · ') || 'No changes';
+    el.append(actionBtn(IC.x, 'Remove rule', () => update({ siteRules: settings.siteRules.filter((_, k) => k !== i) })));
     rules.append(el);
   });
   $('#recent-folders').innerHTML = settings.recentFolders.map(f => `<option value="${escapeHtml(f)}">`).join('');
@@ -693,10 +664,12 @@ $('#btn-block-current').onclick = async () => { const t = await currentTab(); if
 $('#s-par').onchange = e => update({ maxParallel: Number(e.target.value) });
 $('#s-afmt').onchange = e => update({ audioFormat: e.target.value });
 $('#btn-add-rule').onclick = () => {
-  const host = $('#rule-host').value.trim().replace(/^https?:\/\//, '').replace(/^www\./, '').split('/')[0];
-  if (!host) return;
-  update({ siteFolders: [...settings.siteFolders.filter(r => r.host !== host), { host, folder: sanitizeFolder($('#rule-folder').value) }] });
-  $('#rule-host').value = $('#rule-folder').value = '';
+  const host = normalizeHostPattern($('#rule-host').value);
+  if (!host || !/^[a-z0-9*.-]+$/.test(host)) return toast('Enter a site like vimeo.com or *.youtube.com');
+  const rule = { host, mode: $('#rule-mode').value, audioFormat: $('#rule-fmt').value, alsoAudio: $('#rule-also').value, folder: sanitizeFolder($('#rule-folder').value) };
+  update({ siteRules: [...(settings.siteRules || []).filter(r => r.host !== host), rule] });
+  $('#rule-host').value = $('#rule-folder').value = ''; $('#rule-mode').value = $('#rule-fmt').value = $('#rule-also').value = '';
+  toast(`Rule saved for ${host}`);
 };
 $('#btn-pick').onclick = async () => {
   if (mode === 'popup') {

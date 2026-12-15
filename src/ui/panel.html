@@ -9,7 +9,7 @@
 </head>
 <body>
 <header class="top">
-  <div class="brand"><img id="brand-logo" class="brand-logo" alt="Molla" hidden><span class="sep" hidden></span><img id="brand-icon" src="../icons/icon32.png" alt=""><span>Snag</span></div>
+  <div class="brand"><img src="../icons/icon32.png" alt=""><span>Snag</span></div>
   <nav class="tabs" role="tablist" aria-label="Views">
     <button class="tab active" data-view="media" role="tab">This page<b id="cnt-media" class="count" hidden></b></button>
     <button class="tab" data-view="jobs" role="tab">Downloads<b id="cnt-jobs" class="count" hidden></b></button>
@@ -60,7 +60,7 @@
       <button data-stab="features" role="tab">Features</button>
       <button data-stab="files" role="tab">Files</button>
       <button data-stab="downloads" role="tab">Downloads</button>
-      <button data-stab="sites" role="tab">Blocked sites</button>
+      <button data-stab="sites" role="tab">Sites</button>
       <button data-stab="about" role="tab">About</button>
     </nav>
 
@@ -101,6 +101,22 @@
         <button id="btn-block" class="btn-quiet">Block</button>
       </div>
       <button id="btn-block-current" class="text-btn">Block the site in the current tab</button>
+    </div>
+
+    <div class="group" data-stab="sites">
+      <h3>Site rules</h3>
+      <p class="hint">Different defaults for specific sites. Patterns work like blocked sites: <b class="code">vimeo.com</b>, <b class="code">*.youtube.com</b>. The most specific rule wins; anything left on “Default” uses your normal settings.</p>
+      <div id="site-rules"></div>
+      <div class="rule-form">
+        <input id="rule-host" type="text" placeholder="*.youtube.com" spellcheck="false" aria-label="Site">
+        <div class="rule-grid">
+          <label class="field">Main button<select id="rule-mode"><option value="">Default</option><option value="video">Video</option><option value="audio">Audio only</option></select></label>
+          <label class="field">Audio format<select id="rule-fmt"><option value="">Default</option><option value="original">Original</option><option value="mp3">MP3 320</option><option value="wav">WAV</option><option value="flac">FLAC</option></select></label>
+          <label class="field">Audio copy<select id="rule-also"><option value="">Default</option><option value="on">Always</option><option value="off">Never</option></select></label>
+          <label class="field">Folder<input id="rule-folder" type="text" placeholder="Default" spellcheck="false"></label>
+        </div>
+        <button id="btn-add-rule" class="btn-quiet">Save rule</button>
+      </div>
     </div>
 
     <div class="group" data-stab="general">
@@ -149,13 +165,7 @@
       <label class="field">Sub-folder
         <input id="s-folder" type="text" placeholder="e.g. Music/Snag" spellcheck="false">
       </label>
-      <h4>Per-site folders</h4>
-      <div id="site-rules"></div>
-      <div class="row">
-        <input id="rule-host" type="text" placeholder="youtube.com" spellcheck="false" aria-label="Website">
-        <input id="rule-folder" type="text" placeholder="Snag/YouTube" spellcheck="false" aria-label="Folder">
-        <button id="btn-add-rule" class="btn-quiet">Add</button>
-      </div>
+    </div>
     </div>
 
     <div class="group" data-stab="downloads">
@@ -176,14 +186,28 @@
         <input id="s-min" type="number" min="0" step="50">
       </label>
     </div>
-    <div class="group about" data-stab="about">
-      <img class="about-logo" id="about-logo" alt="Molla Music Group" hidden>
+    <div class="group" data-stab="about">
       <h3>Snag <span id="about-version"></span></h3>
-      <p class="hint">Media downloader for Chrome. Everything included, no account, no tracking.</p>
-      <p><b>© 2026 Molla Music Group.</b> Built by Molla Music Group.</p>
-      <p class="hint">Includes open-source components: FFmpeg (ffmpeg.wasm), mux.js, yt-dlp’s challenge solver (ejs), meriyah, astring and the DM Sans typeface. See NOTICE.md in the extension folder.</p>
+      <p class="hint">Finds and downloads video and audio on the pages you visit. Everything included, no account, no tracking.</p>
     </div>
-    <p class="legal">© 2026 Molla Music Group · Built by Molla Music Group</p>
+    <div class="group" data-stab="about">
+      <h3>Sources</h3>
+      <p class="hint">Open-source projects Snag is built on.</p>
+      <table class="sources">
+        <thead><tr><th>Project</th><th>Used for</th><th>Licence</th></tr></thead>
+        <tbody>
+          <tr><td><a href="https://ffmpeg.org" target="_blank" rel="noopener">FFmpeg</a></td><td>Merging, converting, clipping, loudness</td><td><a href="https://ffmpeg.org/legal.html" target="_blank" rel="noopener">LGPL / GPL</a></td></tr>
+          <tr><td><a href="https://github.com/ffmpegwasm/ffmpeg.wasm" target="_blank" rel="noopener">ffmpeg.wasm</a></td><td>FFmpeg running inside the browser</td><td><a href="https://github.com/ffmpegwasm/ffmpeg.wasm/blob/main/LICENSE" target="_blank" rel="noopener">MIT</a></td></tr>
+          <tr><td><a href="https://github.com/yt-dlp/yt-dlp" target="_blank" rel="noopener">yt-dlp</a></td><td>How YouTube is accessed (clients, sign-in)</td><td><a href="https://github.com/yt-dlp/yt-dlp/blob/master/LICENSE" target="_blank" rel="noopener">Unlicense</a></td></tr>
+          <tr><td><a href="https://github.com/yt-dlp/ejs" target="_blank" rel="noopener">yt-dlp / ejs</a></td><td>Decoding YouTube stream links</td><td><a href="https://github.com/yt-dlp/ejs/blob/main/LICENSE" target="_blank" rel="noopener">Unlicense</a></td></tr>
+          <tr><td><a href="https://github.com/videojs/mux.js" target="_blank" rel="noopener">mux.js</a></td><td>Turning HLS streams into MP4</td><td><a href="https://github.com/videojs/mux.js/blob/main/LICENSE" target="_blank" rel="noopener">Apache-2.0</a></td></tr>
+          <tr><td><a href="https://github.com/meriyah/meriyah" target="_blank" rel="noopener">meriyah</a></td><td>Reading YouTube's player code</td><td><a href="https://github.com/meriyah/meriyah/blob/main/LICENSE.md" target="_blank" rel="noopener">ISC</a></td></tr>
+          <tr><td><a href="https://github.com/davidbonnet/astring" target="_blank" rel="noopener">astring</a></td><td>Rebuilding YouTube's player code</td><td><a href="https://github.com/davidbonnet/astring/blob/main/LICENSE" target="_blank" rel="noopener">MIT</a></td></tr>
+          <tr><td><a href="https://github.com/googlefonts/dm-fonts" target="_blank" rel="noopener">DM Sans</a></td><td>Typeface</td><td><a href="https://openfontlicense.org" target="_blank" rel="noopener">OFL 1.1</a></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="legal">Built by Molla</p>
   </section>
 </main>
 

@@ -1,5 +1,5 @@
 /*! Snag — Media Downloader · © 2026 Molla Music Group. All rights reserved. Built by Molla Music Group. */
-import { getSettings, saveSettings, applyTemplate, sanitizeFolder, sanitizeName, hostOf, folderFor, smartTags, hostBlocked, DEFAULT_SETTINGS } from './shared.js';
+import { getSettings, saveSettings, applyTemplate, sanitizeFolder, sanitizeName, hostOf, folderFor, smartTags, hostBlocked, settingsFor, DEFAULT_SETTINGS } from './shared.js';
 
 /* settings cache (webRequest listeners need answers synchronously) */
 let S = { ...DEFAULT_SETTINGS };
@@ -407,6 +407,14 @@ async function solveYt(d) { // mutates d.video / d.audio
   return null;
 }
 
+// pre-process YouTube's player code once (the first solve on a fresh player can take a while)
+const warmed = new Set();
+function warmSolver(playerUrl) {
+  if (!playerUrl || warmed.has(playerUrl)) return;
+  warmed.add(playerUrl);
+  ensureOffscreen().then(() => chrome.runtime.sendMessage({ target: 'offscreen', type: 'yt-solve', playerUrl, n: ['warmupwarmupwarmup'], sig: [] })).catch(() => warmed.delete(playerUrl));
+}
+
 async function addYtItem(tabId, d) {
   const item = await buildYtItem(tabId, d);
   if (!item) return;
@@ -420,9 +428,12 @@ async function addYtItem(tabId, d) {
 
 async function buildYtItem(tabId, d, { forBatch = false } = {}) {
   const info = await tabInfo(tabId);
-  // try each client's formats in order (like yt-dlp), keep the first that yields usable links
+  // ready-to-use links first (instant), then the ones that need YouTube's player code solved
+  const needsSolve = c => [...c.video, ...c.audio].some(f => f.n || f.s);
+  const ordered = [...(d.candidates || [])].sort((a, b) => needsSolve(a) - needsSolve(b));
+  if (ordered.some(needsSolve)) warmSolver(ordered.find(needsSolve).playerUrl);   // prepare the solver in the background for next time
   const notes = d.reason ? [d.reason] : [];
-  for (const cand of d.candidates || []) {
+  for (const cand of ordered) {
     const c = { ...cand };
     try {
       const err = await solveYt(c);
@@ -481,7 +492,7 @@ async function loadList(item) {
 
 // one queued job per video; each fetches its stream links when its turn comes
 async function startBatch(item, opts) {
-  const s = await getSettings();
+  const s = settingsFor(await getSettings(), 'youtube.com');
   const list = await loadList(item);
   if (!list.videos.length) throw new Error('This list has no playable videos');
   const mode = opts.mode || s.defaultMode;
@@ -644,7 +655,7 @@ function ytSelect(item, mode, opts, audioFormat) {
 
 async function startDownload(item, opts) {
   if (item.kind === 'ytlist') return startBatch(item, opts);
-  const s = await getSettings();
+  const s = settingsFor(await getSettings(), hostOf(item.pageUrl || item.url) || item.site || '');
   const mode = opts.mode || (item.isAudio ? 'audio' : s.defaultMode);
   const audioFormat = opts.audioFormat || s.audioFormat;
   const tooBig = item.kind === 'file' && (item.size || 0) > 1.6 * 1024 ** 3; // beyond what FFmpeg-in-the-browser can hold
@@ -969,6 +980,9 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
         else addHlsItem(tab.id, msg.url, Date.now(), ref ? { referer: ref } : null, docs, sender.frameId, msg.text);
         return true;
       }
+      case 'yt-clear':
+        if (sender.tab) await withTab(sender.tab.id, async () => setMedia(sender.tab.id, (await getMedia(sender.tab.id)).filter(i => i.kind !== 'yt')));
+        return true;
       case 'yt-list-available':
         if (sender.tab && (!msg.data || (S.featYouTube && S.featPlaylists && !pageBlocked(sender.tab.id)))) await addYtListItem(sender.tab.id, msg.data);
         return true;
@@ -1003,6 +1017,13 @@ async function recoverJobs() {
 chrome.runtime.onStartup.addListener(recoverJobs);
 
 chrome.runtime.onInstalled.addListener(async () => {
+  // one-time migration to 1.8: audio copy off by default; per-site folders become site rules
+  const cur = await getSettings();
+  if (!cur.migrated18) {
+    const rules = [...(cur.siteRules || [])];
+    for (const f of cur.siteFolders || []) if (!rules.some(r => r.host === f.host)) rules.push({ host: f.host, folder: f.folder, mode: '', audioFormat: '', alsoAudio: '' });
+    await saveSettings({ alsoAudio: false, siteRules: rules, siteFolders: [], migrated18: true });
+  }
   syncContextMenu();
   await recoverJobs();
 });
