@@ -46,7 +46,7 @@ Load `src/` unpacked for development; it behaves like the full `chrome` build.
 
 ## Responsible use
 
-Snag is for saving media you have the right to keep: your own uploads and recordings, public-domain and openly licensed works, and anything the creator or rights holder lets you download. Don't use it to copy, share or sell copyrighted work without permission, or in ways a site's terms don't allow. You're responsible for what you download and how you use it; Molla Music Group doesn't host or provide any media. Full text: [docs/RESPONSIBLE_USE.md](docs/RESPONSIBLE_USE.md) ([العربية](docs/RESPONSIBLE_USE.ar.md)).
+Snag is for saving media you have the right to keep: your own uploads and recordings, public-domain and openly licensed works, and anything the creator or rights holder lets you download. Don't use it to copy, share or sell copyrighted work without permission, or in ways a site's terms don't allow. You're responsible for what you download and how you use it; Molla Music Group doesn't host or provide any media, and isn't responsible if a site limits, bans or closes your account or revokes your access because of how you used Snag. Full text: [docs/RESPONSIBLE_USE.md](docs/RESPONSIBLE_USE.md) ([العربية](docs/RESPONSIBLE_USE.ar.md)).
 
 ## Licence
 

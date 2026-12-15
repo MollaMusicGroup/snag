@@ -10,6 +10,8 @@ Don't use Snag to copy, share, re-upload or sell music, films, shows or other co
 
 You're responsible for what you download with Snag and for how you use it. Snag runs entirely in your browser: Molla Music Group doesn't host, store, index or provide any media, doesn't see what you download, and isn't responsible for how Snag is used. Snag refuses DRM-protected media.
 
+Some sites don't allow downloading in their terms of service. If a site, platform or service limits, suspends, bans or closes your account, revokes your access, removes your content, or takes any other action because of how you used Snag, that's between you and that service: Molla Music Group isn't responsible for it and can't reverse it. This includes YouTube, Google and any site you sign in to while using Snag.
+
 Snag is free software provided as is, without any warranty (see the [licence](../LICENSE)). This page isn't legal advice.
 
 If you hold the rights to a work and have a concern about Snag, [open an issue](https://github.com/MollaMusicGroup/snag/issues) and we'll reply.
