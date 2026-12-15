@@ -1,6 +1,17 @@
 # Website (snag.mollamusic.co)
 
-Static site in `site/`, served by a Cloudflare Worker: `index.html`, `style.css`, `site.js`, `img/`, `fonts/` (DM Sans, OFL). No build step, no framework, no third-party requests except `api.github.com` (latest release → download links and version).
+Static site in `site/`, served by a Cloudflare Worker. No framework, no third-party requests except `api.github.com` (latest release → download links and version).
+
+| Path | What |
+|---|---|
+| `index.html`, `style.css`, `site.js` | home page; `site.js` also runs the install pages' browser switcher |
+| `install/index.html`, `ar/install/index.html` | **generated** from `docs/INSTALLATION.md` / `INSTALLATION.ar.md` by `node scripts/build-site.mjs` (also part of `npm run build`). Edit the guides, regenerate, commit both. |
+| `install/img/` | copies of `docs/install/*.gif`, made by the same script |
+| `img/demo.mp4`, `demo.webm`, `demo-poster.png` | the home page recording of Snag in use (`scripts/site-media/record_demo.py`) |
+| `img/panel-*.png` | real panel screenshots on demo pages (`scripts/site-media/cap_site.py`) |
+| `fonts/` | DM Sans and IBM Plex Sans Arabic (both OFL) |
+
+`scripts/build-site.mjs` uses the vendored `scripts/vendor/marked.esm.js` (MIT) to render the Markdown. Browser sections (`## Chrome…`, `## Microsoft Edge`, `## Opera`, `## Opera GX`, `## Firefox`) become the switcher's panels; `## Before you start` folds into the Chromium panels; every other `##` section follows in order. Keep those headings when editing the guides.
 
 ## Deploy on Cloudflare
 

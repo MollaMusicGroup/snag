@@ -5,13 +5,16 @@
   "license": "GPL-3.0-or-later",
   "homepage": "https://snag.mollamusic.co",
   "repository": "github:MollaMusicGroup/snag",
-  "description": "Snag — Media Downloader browser extension by Molla Music Group",
+  "description": "Snag \u2014 Media Downloader browser extension by Molla Music Group",
   "type": "module",
   "scripts": {
-    "build": "node scripts/build.mjs",
+    "build": "node scripts/build-site.mjs && node scripts/build.mjs",
     "check": "node scripts/check.mjs",
     "lint:firefox": "npx -y web-ext@10 lint --source-dir dist/firefox --no-input",
-    "test": "node scripts/build.mjs chrome chrome-webstore && python3 tests/smoke_chromium.py dist/chrome && python3 tests/smoke_chromium.py dist/chrome-webstore"
+    "test": "node scripts/build.mjs chrome chrome-webstore && python3 tests/smoke_chromium.py dist/chrome && python3 tests/smoke_chromium.py dist/chrome-webstore",
+    "build:site": "node scripts/build-site.mjs"
   },
-  "engines": { "node": ">=20" }
+  "engines": {
+    "node": ">=20"
+  }
 }

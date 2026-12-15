@@ -7,3 +7,6 @@ Thumbs.db
 *.crx
 .env
 __pycache__/
+scripts/site-media/demo/clip.mp4
+scripts/site-media/demo/song.ogg
+scripts/site-media/demo/hls/

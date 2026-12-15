@@ -22,7 +22,7 @@
   <a class="brand" href="/"><img src="/img/icon.png" width="28" height="28" alt="">Snag</a>
   <nav>
     <a href="#how">How it works</a>
-    <a href="#install">Install</a>
+    <a href="/install/">Install</a>
     <a href="https://github.com/MollaMusicGroup/snag">GitHub</a>
   </nav>
 </header>
@@ -34,12 +34,16 @@
       <p class="lede">Snag is a browser extension that finds the video and audio on the page you’re watching and saves it as a file. YouTube, 4K streams, podcasts, plain MP4s. It’s free, there’s no account, and it doesn’t track you.</p>
       <div class="actions">
         <a class="button" id="get" href="https://github.com/MollaMusicGroup/snag/releases/latest">Download for Chrome</a>
-        <a class="quiet" href="#install">Other browsers</a>
+        <a class="quiet" href="/install/">Other browsers</a>
       </div>
       <p class="fine" id="version-line">Free software under the GPL-3.0. Chrome, Edge, Opera, Opera GX and Firefox.</p>
     </div>
     <figure class="hero-shot">
-      <img src="/img/panel-media.png" width="420" height="479" alt="Snag's panel listing a stream and a video file found on the current tab, each with a Download video button showing quality and size">
+      <video id="demo" width="420" height="600" autoplay muted loop playsinline preload="auto" poster="/img/demo-poster.png"
+        aria-label="Snag in use: it lists a stream found on the page, the arrow opens the options, Audio and FLAC are chosen, and the Downloads tab shows the file downloading and then saved">
+        <source src="/img/demo.webm" type="video/webm">
+        <source src="/img/demo.mp4" type="video/mp4">
+      </video>
     </figure>
   </section>
 
@@ -95,7 +99,7 @@
       <img src="/img/install-chrome.gif" width="880" height="622" loading="lazy" alt="Recording of installing Snag in Chrome: open chrome://extensions, turn on Developer mode, click Load unpacked, pick the unzipped folder">
       <div>
         <p>In Chrome it takes four steps: open <code>chrome://extensions</code>, turn on Developer mode, click Load unpacked and pick the unzipped folder.</p>
-        <p>The <a href="https://github.com/MollaMusicGroup/snag/blob/main/docs/INSTALLATION.md">installation guide</a> has the steps and a recording for every browser. <a href="https://github.com/MollaMusicGroup/snag/blob/main/docs/INSTALLATION.ar.md" lang="ar" dir="rtl">دليل التثبيت بالعربية</a></p>
+        <p>The <a href="/install/">installation guide</a> has the steps and an animation for every browser. <a href="/ar/install/" lang="ar" dir="rtl">دليل التثبيت بالعربية</a></p>
       </div>
     </div>
   </section>
@@ -108,7 +112,7 @@
 </main>
 
 <footer class="foot">
-  <p>Built by <a href="https://molla.me">Molla</a></p>
+  <p>Built by <a href="https://www.mollamusic.co">Molla Music Group</a></p>
   <p class="links"><a href="https://github.com/MollaMusicGroup/snag/releases">Releases</a><a href="https://github.com/MollaMusicGroup/snag/blob/main/CHANGELOG.md">What’s new</a><a href="https://github.com/MollaMusicGroup/snag/issues">Report a problem</a></p>
 </footer>
 

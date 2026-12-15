@@ -83,8 +83,6 @@ For testing an unsigned build: open `about:debugging#/runtime/this-firefox`, cli
 
 ## Updating
 
-| Install | How it updates |
-|---|---|
 Snag checks for a new version when the browser starts and once a day. When there is one, you get a notification and a banner at the top of Snag's panel.
 
 | Install | What the button does |

@@ -15,6 +15,7 @@ Read `docs/ARCHITECTURE.md` before changing background/offscreen/YouTube code, a
 | Chromium smoke test (needs `pip install playwright` + Google Chrome) | `python3 tests/smoke_chromium.py dist/chrome` |
 | Firefox smoke test (needs `pip install selenium`, Firefox 140+, geckodriver) | `python3 tests/smoke_firefox.py dist/snag-firefox-<v>.zip` |
 | Release notes for a version | `node scripts/release-notes.mjs 1.9.0` |
+| Regenerate the website's install pages | `node scripts/build-site.mjs` |
 | Dev install | chrome://extensions → Developer mode → Load unpacked → `src/` |
 
 No npm dependencies and no system tools: Node ≥ 20 (zips are written with the vendored fflate); Python 3 for tests.
@@ -33,9 +34,9 @@ src/                 the extension (loads unpacked as-is = "dev" build)
   sandbox/           yt-dlp EJS challenge solver page (eval allowed; Chromium only)
   ui/                panel.html/css/js (popup, side panel, tab), preview.js, update.html/js/css, fonts/
   lib/               third-party, vendored, never edit: ffmpeg, ffmpeg-core, mux.min.js, ejs, fflate.js
-scripts/             build.mjs, check.mjs, release-notes.mjs, latest-json.mjs, install-gifs/ (docs/install/*.gif generator, English + Arabic)
+scripts/             build.mjs, build-site.mjs (install pages from the guides; vendor/marked), check.mjs, release-notes.mjs, latest-json.mjs, install-gifs/ (install GIFs, English + Arabic), site-media/ (website screenshots + demo recording)
 tests/               smoke_chromium.py, smoke_firefox.py, fixtures/ (file, HLS, audio pages)
-site/                snag.mollamusic.co — static site served by a Cloudflare Worker (wrangler.jsonc → assets ./site; Workers Builds: no build command, deploy `npx wrangler deploy`; strict CSP in _headers, no inline JS/CSS)
+site/                snag.mollamusic.co — static site served by a Cloudflare Worker (wrangler.jsonc → assets ./site; deploy `npx wrangler deploy`; strict CSP in _headers, no inline JS/CSS). site/install/ and site/ar/install/ are GENERATED from docs/INSTALLATION*.md by scripts/build-site.mjs — regenerate after editing a guide
 docs/                INSTALLATION.md + INSTALLATION.ar.md (+ install/*.gif, *.ar.gif), ARCHITECTURE.md, BROWSERS.md, RELEASING.md, TESTING.md, YOUTUBE.md
 .github/workflows/   release.yml (v* tags) — the only workflow: builds chrome, edge, firefox and publishes the GitHub release
 ```

@@ -46,7 +46,7 @@ p { margin: 0 0 1em; }
 .fine { font-size: .92rem; color: var(--gray); }
 .hero-shot { margin: 0; background: var(--blue); align-self: stretch; display: flex; align-items: center; justify-content: center;
   padding: clamp(2rem, 5vw, 4.5rem) clamp(1.5rem, 4vw, 3rem); border-radius: 28px 0 0 0; }
-.hero-shot img { width: min(100%, 380px); border-radius: 14px; box-shadow: 0 30px 60px -20px rgba(0, 0, 40, .45); }
+.hero-shot img, .hero-shot video { display: block; width: min(100%, 380px); height: auto; border-radius: 14px; box-shadow: 0 30px 60px -20px rgba(0, 0, 40, .45); background: #fff; }
 
 /* sections share one column system */
 section { padding: clamp(4rem, 9vw, 7.5rem) clamp(1.25rem, 5vw, 4rem) 0; }
@@ -111,3 +111,73 @@ section { padding: clamp(4rem, 9vw, 7.5rem) clamp(1.25rem, 5vw, 4rem) 0; }
   .browsers td { border: 0; padding: .1rem 0; }
 }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+
+/* ───────────── install pages (generated from docs/INSTALLATION*.md) ───────────── */
+@font-face { font-family: "Plex Arabic"; src: url(/fonts/ibm-plex-sans-arabic-arabic-400-normal.woff2) format("woff2"); font-weight: 400; font-display: swap; unicode-range: U+0600-06FF, U+0750-077F, U+FB50-FDFF, U+FE70-FEFF; }
+@font-face { font-family: "Plex Arabic"; src: url(/fonts/ibm-plex-sans-arabic-arabic-600-normal.woff2) format("woff2"); font-weight: 600 800; font-display: swap; unicode-range: U+0600-06FF, U+0750-077F, U+FB50-FDFF, U+FE70-FEFF; }
+body.rtl { font-family: "DM Sans", "Plex Arabic", system-ui, sans-serif; }
+body.rtl h1, body.rtl h2, body.rtl h3 { letter-spacing: 0; }
+.top nav a.lang { color: var(--ink); font-weight: 600; }
+.top nav a[aria-current="page"] { color: var(--ink); }
+
+.install-head { padding-top: clamp(2rem, 5vw, 4rem); }
+.install-head h1 { font-size: clamp(2.8rem, 6.5vw, 5.4rem); line-height: .95; letter-spacing: -.04em; margin-bottom: 1.25rem; }
+body.rtl .install-head h1 { letter-spacing: 0; line-height: 1.15; }
+.install-intro p { font-size: clamp(1.08rem, 1.5vw, 1.25rem); max-width: var(--measure); color: #222; }
+
+.b-switch { padding-top: clamp(1.5rem, 4vw, 3rem); }
+.b-label { font-weight: 600; color: var(--gray); margin: 0 0 .75rem; font-size: .95rem; }
+.b-tabs { display: none; gap: .5rem; flex-wrap: wrap; margin-bottom: 1.75rem; }
+.js .b-tabs { display: flex; }
+.b-tabs button { font: inherit; font-weight: 600; font-size: 1rem; padding: .7rem 1.2rem; border-radius: 999px; border: 1.5px solid var(--line); background: #fff; color: var(--ink); cursor: pointer; }
+.b-tabs button:hover { border-color: var(--ink); }
+.b-tabs button[aria-selected="true"] { background: var(--ink); border-color: var(--ink); color: #fff; }
+
+.b-panel { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); gap: clamp(1.5rem, 4vw, 3.5rem); align-items: start; padding: 0 0 clamp(2.5rem, 6vw, 4.5rem); }
+.js .b-panel { display: none; }
+.js .b-panel.on { display: grid; animation: panel-in .32s cubic-bezier(.2, .7, .2, 1); }
+.b-panel + .b-panel { border-top: 1px solid var(--line); padding-top: 2.5rem; }
+.js .b-panel + .b-panel { border-top: 0; padding-top: 0; }
+.b-media img { width: 100%; border-radius: 16px; box-shadow: 0 24px 50px -28px rgba(0, 0, 0, .45); }
+.b-text h2 { font-size: clamp(1.6rem, 2.6vw, 2.1rem); margin-bottom: 1.1rem; }
+.b-text p { color: #333; }
+.b-text ol { counter-reset: s; list-style: none; padding: 0; margin: 0 0 1.4rem; }
+.b-text ol > li { counter-increment: s; position: relative; padding-inline-start: 2.6rem; margin-bottom: .95rem; line-height: 1.5; }
+.b-text ol > li::before { content: counter(s); position: absolute; inset-inline-start: 0; top: -.05rem; width: 1.75rem; height: 1.75rem; border-radius: 50%;
+  background: var(--blue); color: #fff; font-weight: 700; font-size: .9rem; display: grid; place-items: center; }
+.js .b-panel.on .b-text ol > li { animation: step-in .4s cubic-bezier(.2, .7, .2, 1) both; }
+.js .b-panel.on .b-text ol > li:nth-child(2) { animation-delay: .05s; }
+.js .b-panel.on .b-text ol > li:nth-child(3) { animation-delay: .1s; }
+.js .b-panel.on .b-text ol > li:nth-child(4) { animation-delay: .15s; }
+.js .b-panel.on .b-text ol > li:nth-child(5) { animation-delay: .2s; }
+.js .b-panel.on .b-text ol > li:nth-child(6) { animation-delay: .25s; }
+.b-get { margin: 1.5rem 0 1.25rem; }
+.b-before { border: 1.5px solid var(--line); border-radius: 12px; padding: .9rem 1.1rem; }
+.b-before summary { cursor: pointer; font-weight: 600; }
+.b-before[open] summary { margin-bottom: .75rem; }
+.b-before ol { margin: 0; padding-inline-start: 1.25rem; }
+.b-before li { margin-bottom: .4rem; color: #333; }
+
+.guide-rest { padding: 0 clamp(1.25rem, 5vw, 4rem); }
+.g-section { padding: clamp(2.5rem, 6vw, 4.5rem) 0 0; max-width: 60rem; }
+.g-section h2 { margin-bottom: 1.1rem; }
+.g-section p { max-width: 44rem; color: #333; }
+.g-section table { width: 100%; border-collapse: collapse; margin: 1.25rem 0; font-size: 1rem; }
+.g-section th { text-align: start; font-weight: 600; color: var(--gray); font-size: .92rem; padding: 0 1rem .6rem 0; border-bottom: 2px solid var(--ink); }
+.g-section td { padding: .9rem 1rem .9rem 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+.g-section td:first-child { font-weight: 600; width: 34%; }
+body.rtl .g-section th, body.rtl .g-section td { padding-inline: 0 1rem; }
+.page-install hr { border: 0; border-top: 1px solid var(--line); margin: 3rem 0 1rem; }
+
+@keyframes panel-in { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+@keyframes step-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .js .b-panel.on, .js .b-panel.on .b-text ol > li { animation: none; } }
+@media (max-width: 900px) {
+  .b-panel, .js .b-panel.on { grid-template-columns: 1fr; }
+  .g-section td:first-child { width: auto; }
+}
+@media (max-width: 620px) {
+  .g-section thead { display: none; }
+  .g-section tr { display: grid; padding: .8rem 0; border-bottom: 1px solid var(--line); }
+  .g-section td { border: 0; padding: .15rem 0; }
+}
