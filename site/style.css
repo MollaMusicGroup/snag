@@ -38,7 +38,7 @@ p { margin: 0 0 1em; }
 
 /* hero: the panel itself is the picture */
 .hero { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); align-items: center; gap: clamp(2rem, 5vw, 5rem);
-  padding-block: clamp(2rem, 6vw, 5rem) 0; padding-inline: clamp(1.25rem, 5vw, 4rem) 0; }
+  padding-block: clamp(.75rem, 2.5vw, 2.25rem) 0; padding-inline: clamp(1.25rem, 5vw, 4rem) 0; }
 .hero h1 { font-size: clamp(3.2rem, 8.4vw, 7.4rem); line-height: .92; letter-spacing: -.045em; margin-bottom: 1.75rem; max-width: 9ch; }
 .lede { font-size: clamp(1.1rem, 1.6vw, 1.3rem); line-height: 1.5; color: #222; max-width: var(--measure); }
 .actions { display: flex; align-items: center; gap: 1.5rem; margin: 2rem 0 1rem; flex-wrap: wrap; }
@@ -125,7 +125,7 @@ body.rtl h1, body.rtl h2, body.rtl h3 { letter-spacing: 0; }
 .top .lang:hover img { box-shadow: 0 0 0 2px var(--ink); }
 .top nav a[aria-current="page"] { color: var(--ink); }
 
-.install-head { padding-top: clamp(2rem, 5vw, 4rem); }
+.install-head { padding-top: clamp(1rem, 3vw, 2.5rem); }
 .install-head h1 { font-size: clamp(2.8rem, 6.5vw, 5.4rem); line-height: .95; letter-spacing: -.04em; margin-bottom: 1.25rem; }
 body.rtl .install-head h1 { letter-spacing: 0; line-height: 1.15; }
 .install-intro p { font-size: clamp(1.08rem, 1.5vw, 1.25rem); max-width: var(--measure); color: #222; }
@@ -256,7 +256,8 @@ table { max-width: 100%; }
 
 /* big screens: one centred column, the blue hero panel becomes a card */
 @media (min-width: 1600px) {
-  .top, section, .guide-rest, .foot, main > .install-head { max-width: 1600px; margin-inline: auto; }
+  section, .guide-rest, .foot, main > .install-head { max-width: 1600px; margin-inline: auto; }
+  .top { padding-inline: calc((100vw - 1600px) / 2 + 4rem); }
   .foot { margin-top: clamp(4rem, 9vw, 7.5rem); }
   .hero { max-width: 1600px; margin-inline: auto; padding-inline-end: 4rem; }
   .hero-shot { border-radius: 28px; }
@@ -281,3 +282,89 @@ html { scrollbar-gutter: stable; }
 
 @media (prefers-reduced-motion: reduce) { .menu-btn span, .js .menu-open nav { transition: none; animation: none; } }
 code { white-space: nowrap; }
+
+/* ───────────── language switch, loading screen, transitions ───────────── */
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+button.lang { border: 0; background: none; cursor: pointer; font: inherit; color: inherit; }
+html { scroll-padding-top: 5.5rem; }
+
+/* sticky header, frosted once content scrolls under it */
+.top { position: sticky; top: 0; z-index: 30; background: rgba(255, 255, 255, .88); -webkit-backdrop-filter: saturate(1.4) blur(14px); backdrop-filter: saturate(1.4) blur(14px);
+  border-bottom: 1px solid transparent; transition: border-color .25s, padding .25s; view-transition-name: site-header; }
+.scrolled .top { border-bottom-color: var(--line); padding-block: .85rem; }
+@media (max-width: 720px) { .js .top nav { background: rgba(255, 255, 255, .97); } }
+
+/* the Arabic page is swapped in before anything shows */
+html.js[data-locale="ar"]:not(.ready) #app { visibility: hidden; }
+
+/* loading screen: once per visit */
+.loader { display: none; }
+html.js:not(.seen) .loader { display: grid; place-items: center; position: fixed; inset: 0; z-index: 100; background: var(--paper);
+  transition: opacity .45s ease, visibility 0s linear .45s; animation: loader-failsafe 0s linear 4s forwards; }
+html.loaded .loader { opacity: 0; visibility: hidden; }
+.loader-mark { display: grid; justify-items: center; gap: 1.4rem; transition: transform .45s cubic-bezier(.2, .7, .2, 1); }
+html.loaded .loader-mark { transform: scale(.94) translateY(-6px); }
+.loader-mark img { border-radius: 14px; animation: loader-pulse 1.4s ease-in-out infinite; }
+.loader-bar { position: relative; width: 120px; height: 3px; border-radius: 3px; background: #e6e9fe; overflow: hidden; }
+.loader-bar::after { content: ""; position: absolute; inset-block: 0; inset-inline-start: 0; width: 40%; border-radius: 3px; background: var(--blue); animation: loader-run 1s cubic-bezier(.45, 0, .2, 1) infinite; }
+[dir="rtl"] .loader-bar::after { animation-name: loader-run-rtl; }
+@keyframes loader-run { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+@keyframes loader-run-rtl { from { transform: translateX(100%); } to { transform: translateX(-250%); } }
+@keyframes loader-pulse { 50% { transform: scale(1.06); } }
+@keyframes loader-failsafe { to { opacity: 0; visibility: hidden; } }
+
+/* first load: the hero arrives in order as the loading screen lifts */
+html.js:not(.seen) .hero-text > *, html.js:not(.seen) .hero-shot, html.js:not(.seen) .install-head > * { opacity: 0; }
+html.js.loaded:not(.seen) .hero-text > *, html.js.loaded:not(.seen) .install-head > * { animation: rise .8s cubic-bezier(.2, .7, .2, 1) both; }
+html.js.loaded:not(.seen) .hero-shot { animation: rise-shot 1s cubic-bezier(.2, .7, .2, 1) .15s both; }
+html.loaded:not(.seen) :is(.hero-text, .install-head) > :nth-child(2) { animation-delay: .08s; }
+html.loaded:not(.seen) :is(.hero-text, .install-head) > :nth-child(3) { animation-delay: .16s; }
+html.loaded:not(.seen) :is(.hero-text, .install-head) > :nth-child(4) { animation-delay: .24s; }
+@keyframes rise { from { opacity: 0; transform: translateY(22px); } to { opacity: 1; transform: none; } }
+@keyframes rise-shot { from { opacity: 0; transform: translateY(30px) scale(.98); } to { opacity: 1; transform: none; } }
+
+/* scroll reveals (site.js adds .rv to content below the fold) */
+.rv { opacity: 0; transform: translateY(26px); transition: opacity .7s ease, transform .8s cubic-bezier(.2, .7, .2, 1); transition-delay: var(--rv-delay, 0ms); }
+.rv.in { opacity: 1; transform: none; }
+
+/* moving between pages: cross-document view transitions where supported, a fade elsewhere */
+@view-transition { navigation: auto; }
+::view-transition-old(root) { animation: vt-out .22s ease both; }
+::view-transition-new(root) { animation: vt-in .38s cubic-bezier(.2, .7, .2, 1) both; }
+::view-transition-group(site-header) { animation-duration: .3s; }
+.vt-lang::view-transition-old(root) { animation: vt-fade-out .2s ease both; }
+.vt-lang::view-transition-new(root) { animation: vt-fade-in .35s ease both; }
+@keyframes vt-out { to { opacity: 0; transform: translateY(-8px); } }
+@keyframes vt-in { from { opacity: 0; transform: translateY(14px); } }
+@keyframes vt-fade-out { to { opacity: 0; } }
+@keyframes vt-fade-in { from { opacity: 0; } }
+html.no-vt.seen #app { animation: page-in .38s cubic-bezier(.2, .7, .2, 1) both; }
+html.leaving #app { opacity: 0; transform: translateY(-8px); transition: opacity .2s ease, transform .2s ease; }
+#app.fade-out { opacity: 0; transition: opacity .18s ease; }
+#app.fade-in { animation: page-in .35s ease both; }
+@keyframes page-in { from { opacity: 0; transform: translateY(10px); } }
+
+/* install page: the release's files */
+.files { margin-top: 2rem; }
+.file-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: .75rem; max-width: 60rem; }
+.file { display: flex; flex-direction: column; gap: .2rem; padding: 1rem 1.15rem; border: 1.5px solid var(--line); border-radius: 12px; text-decoration: none; height: 100%;
+  transition: border-color .15s, transform .15s, box-shadow .15s; }
+.file:hover { border-color: var(--blue); color: inherit; transform: translateY(-2px); box-shadow: 0 10px 24px -16px rgba(63, 87, 247, .6); }
+.file-name { font-weight: 700; color: var(--blue); font-size: 1.02rem; overflow-wrap: anywhere; }
+.file-name::before { content: ""; display: inline-block; width: .85em; height: .85em; margin-inline-end: .45em; vertical-align: -.05em; background: currentColor;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M8 1.5v9m0 0L4.5 7M8 10.5 11.5 7M2 13.5h12' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat; }
+.file-for { color: var(--gray); font-size: .92rem; }
+.b-get { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; }
+.b-file { color: var(--gray); font-size: .9rem; }
+.browsers a[download] { white-space: nowrap; }
+.lost { padding-bottom: 4rem; }
+.lost h1 { font-size: clamp(2.4rem, 6vw, 4.5rem); letter-spacing: -.03em; line-height: 1; margin-bottom: 1.25rem; }
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  .rv { opacity: 1; transform: none; transition: none; }
+  html.js:not(.seen) :is(.hero-text > *, .hero-shot, .install-head > *) { opacity: 1; animation: none !important; }
+  .loader, .loader-mark, .loader-mark img, .loader-bar::after { animation: none !important; transition: none !important; }
+  @view-transition { navigation: none; }
+  html.no-vt.seen #app, #app.fade-in { animation: none; }
+}

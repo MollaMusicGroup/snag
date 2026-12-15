@@ -1,50 +1,14 @@
-<!doctype html>
-<html lang="ar" dir="rtl">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Snag — احفظ الفيديو أو الأغنية التي تُشغَّل الآن</title>
-<meta name="description" content="Snag إضافة مجانية للمتصفح تحفظ الفيديو والصوت الذي يُشغَّل في أي صفحة: يوتيوب، وبث بدقة 4K، والبودكاست، والملفات العادية. لـ Chrome و Edge و Opera و Firefox.">
-<link rel="canonical" href="https://snag.mollamusic.co/ar/">
-<link rel="alternate" hreflang="en" href="https://snag.mollamusic.co/">
-<link rel="alternate" hreflang="ar" href="https://snag.mollamusic.co/ar/">
-<link rel="icon" href="/favicon.png">
-<meta property="og:title" content="Snag — احفظ ما يُشغَّل">
-<meta property="og:description" content="إضافة مجانية للمتصفح تحفظ الفيديو والصوت من أي صفحة. من تطوير Molla Music Group.">
-<meta property="og:image" content="https://snag.mollamusic.co/img/og.png">
-<meta property="og:url" content="https://snag.mollamusic.co/ar/">
-<meta name="twitter:card" content="summary_large_image">
-<meta name="theme-color" content="#3F57F7">
-<link rel="preload" href="/fonts/dm-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="/fonts/ibm-plex-sans-arabic-arabic-400-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/style.css">
-</head>
-<body class="rtl">
-
-<!-- header -->
-<header class="top">
-  <a class="brand" href="/ar/"><img src="/img/icon.png" width="28" height="28" alt="">Snag</a>
-  <nav id="site-nav" aria-label="القائمة">
-    <a href="/ar/#how">كيف يعمل</a>
-    <a href="/ar/install/">التثبيت</a>
-    <a href="/ar/changelog/">الجديد</a>
-    <a href="https://github.com/MollaMusicGroup/snag" rel="noopener">GitHub</a>
-  </nav>
-  <a class="lang" href="/" hreflang="en" lang="en" title="English" aria-label="English"><img src="/img/flags/us.svg" width="24" height="18" alt=""></a>
-  <button class="menu-btn" type="button" aria-controls="site-nav" aria-expanded="false" aria-label="القائمة"><span></span><span></span></button>
-</header>
-<!-- /header -->
-
-<main>
+<!-- title: Snag — احفظ الفيديو أو الأغنية التي تُشغَّل الآن -->
+<!-- description: Snag إضافة مجانية للمتصفح تحفظ الفيديو والصوت الذي يُشغَّل في أي صفحة: يوتيوب، وبث بدقة 4K، والبودكاست، والملفات العادية. لـ Chrome و Edge و Opera و Firefox. -->
   <section class="hero">
     <div class="hero-text">
       <h1>احفظ ما يُشغَّل.</h1>
       <p class="lede">Snag إضافة للمتصفح تعثر على الفيديو والصوت في الصفحة التي تشاهدها وتحفظهما كملف. يوتيوب، وبث بدقة 4K، والبودكاست، وملفات MP4 العادية. مجانية، بلا حساب، ولا تتتبعك.</p>
       <div class="actions">
-        <a class="button" id="get" href="https://github.com/MollaMusicGroup/snag/releases/latest">تنزيل لـ Chrome</a>
-        <a class="quiet" href="/ar/install/">متصفحات أخرى</a>
+        <a class="button" id="get" data-asset="auto" href="{{dl:chrome}}">تنزيل لـ Chrome</a>
+        <a class="quiet" href="/install/">متصفحات أخرى</a>
       </div>
-      <p class="fine" id="version-line">برنامج حر بترخيص GPL-3.0. يعمل على Chrome و Edge و Opera و Opera GX و Firefox.</p>
+      <p class="fine" id="version-line">الإصدار {{version}}. برنامج حر بترخيص GPL-3.0، يعمل على Chrome و Edge و Opera و Opera GX و Firefox.</p>
     </div>
     <figure class="hero-shot">
       <video id="demo" width="420" height="600" autoplay muted loop playsinline preload="auto" poster="/img/demo-poster.png"
@@ -97,17 +61,17 @@
     <table class="browsers">
       <thead><tr><th>المتصفح</th><th>الملف</th><th>التحديثات</th></tr></thead>
       <tbody>
-        <tr><td>Chrome و Brave و Vivaldi و Arc</td><td><a data-asset="chrome" href="https://github.com/MollaMusicGroup/snag/releases/latest">snag-chrome.zip</a></td><td>يثبّتها بنفسه</td></tr>
-        <tr><td>Microsoft Edge</td><td><a data-asset="edge" href="https://github.com/MollaMusicGroup/snag/releases/latest">snag-edge.zip</a></td><td>يثبّتها بنفسه</td></tr>
-        <tr><td>Opera و Opera GX</td><td><a data-asset="chrome" href="https://github.com/MollaMusicGroup/snag/releases/latest">snag-chrome.zip</a></td><td>يثبّتها بنفسه</td></tr>
-        <tr><td>Firefox 140 أو أحدث</td><td><a data-asset="firefox" href="https://github.com/MollaMusicGroup/snag/releases/latest">snag-firefox.xpi</a></td><td>يُعلمك، وتنزّلها أنت</td></tr>
+        <tr><td>Chrome و Brave و Vivaldi و Arc</td><td><a data-asset="chrome" href="{{dl:chrome}}" download>{{file:chrome}}</a></td><td>يثبّتها بنفسه</td></tr>
+        <tr><td>Microsoft Edge</td><td><a data-asset="edge" href="{{dl:edge}}" download>{{file:edge}}</a></td><td>يثبّتها بنفسه</td></tr>
+        <tr><td>Opera و Opera GX</td><td><a data-asset="chrome" href="{{dl:chrome}}" download>{{file:chrome}}</a></td><td>يثبّتها بنفسه</td></tr>
+        <tr><td>Firefox 140 أو أحدث</td><td><a data-asset="firefox" href="{{dl:firefox}}" download>{{file:firefox}}</a></td><td>يُعلمك، وتنزّلها أنت</td></tr>
       </tbody>
     </table>
     <div class="install-demo">
       <img src="/install/img/chrome.ar.gif" width="880" height="622" loading="lazy" alt="تسجيل لتثبيت Snag في Chrome: افتح chrome://extensions، وفعّل Developer mode، واضغط Load unpacked، واختر المجلد بعد فك الضغط">
       <div>
         <p>في Chrome يكفي أربع خطوات: افتح <code>chrome://extensions</code>، وفعّل Developer mode، واضغط Load unpacked، واختر المجلد بعد فك الضغط.</p>
-        <p>يحتوي <a href="/ar/install/">دليل التثبيت</a> على الخطوات ورسم متحرك لكل متصفح.</p>
+        <p>يحتوي <a href="/install/">دليل التثبيت</a> على الخطوات ورسم متحرك لكل متصفح.</p>
       </div>
     </div>
   </section>
@@ -117,15 +81,3 @@
     <p>الكود المصدري لـ Snag متاح على <a href="https://github.com/MollaMusicGroup/snag">GitHub</a> بترخيص GPL-3.0، فيمكن لأي شخص قراءته وتعديله ومشاركته. يعتمد على FFmpeg ومحلل تحديات يوتيوب من yt-dlp و mux.js ومشاريع مفتوحة المصدر أخرى، وكلها مذكورة في صفحة About داخله.</p>
     <p>كل شيء يحدث داخل متصفحك. لا يملك Snag خوادم ولا يرسل أي شيء عنك إلى أي مكان. وبخلاف المواقع التي تنزّل منها، المكان الوحيد الذي يتصل به هو GitHub للتحقق من التحديثات.</p>
   </section>
-</main>
-
-<!-- footer -->
-<footer class="foot">
-  <p>من تطوير <a href="https://www.mollamusic.co">Molla Music Group</a></p>
-  <p class="links"><a href="https://github.com/MollaMusicGroup/snag/releases" rel="noopener">الإصدارات</a><a href="/ar/changelog/">الجديد</a><a href="https://github.com/MollaMusicGroup/snag/issues" rel="noopener">الإبلاغ عن مشكلة</a></p>
-</footer>
-<!-- /footer -->
-
-<script src="/site.js" defer></script>
-</body>
-</html>

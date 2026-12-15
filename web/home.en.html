@@ -1,0 +1,83 @@
+<!-- title: Snag — save the video or song that's playing -->
+<!-- description: Snag is a free browser extension that saves the video and audio playing on any page: YouTube, 4K streams, podcasts and plain files. For Chrome, Edge, Opera and Firefox. -->
+  <section class="hero">
+    <div class="hero-text">
+      <h1>Save what’s playing.</h1>
+      <p class="lede">Snag is a browser extension that finds the video and audio on the page you’re watching and saves it as a file. YouTube, 4K streams, podcasts, plain MP4s. It’s free, there’s no account, and it doesn’t track you.</p>
+      <div class="actions">
+        <a class="button" id="get" data-asset="auto" href="{{dl:chrome}}">Download for Chrome</a>
+        <a class="quiet" href="/install/">Other browsers</a>
+      </div>
+      <p class="fine" id="version-line">Version {{version}}. Free software under the GPL-3.0, for Chrome, Edge, Opera, Opera GX and Firefox.</p>
+    </div>
+    <figure class="hero-shot">
+      <video id="demo" width="420" height="600" autoplay muted loop playsinline preload="auto" poster="/img/demo-poster.png"
+        aria-label="Snag in use: it lists a stream found on the page, the arrow opens the options, Audio and FLAC are chosen, and the Downloads tab shows the file downloading and then saved">
+        <source src="/img/demo.webm" type="video/webm">
+        <source src="/img/demo.mp4" type="video/mp4">
+      </video>
+    </figure>
+  </section>
+
+  <section class="how" id="how">
+    <h2>How it works</h2>
+    <ol class="steps">
+      <li>
+        <div class="shot"><img src="/img/panel-audio.png" width="420" height="315" loading="lazy" alt="Snag showing the song playing on the current tab, ready to download as audio"></div>
+        <h3>Play it</h3>
+        <p>Open the page and start the video or song. Snag picks it up as soon as it streams and shows it with its size and quality.</p>
+      </li>
+      <li>
+        <div class="shot"><img src="/img/panel-options.png" width="420" height="760" loading="lazy" alt="Download options: video or audio, 720p or 360p, save the audio separately, clip, name and folder"></div>
+        <h3>Choose</h3>
+        <p>Video or audio, then the quality. Keep the original file, or convert audio to MP3 at 320 kbps, or FLAC or WAV at 44.1 kHz and 16-bit.</p>
+      </li>
+      <li>
+        <div class="shot"><img src="/img/panel-downloads.png" width="420" height="640" loading="lazy" alt="The Downloads list grouped into Today and Yesterday, with sizes and how long each took"></div>
+        <h3>It’s saved</h3>
+        <p>Downloads shows size, speed and time left while it works, and keeps a history you can search afterwards.</p>
+      </li>
+    </ol>
+  </section>
+
+  <section class="handles">
+    <h2>What it handles</h2>
+    <dl>
+      <div><dt>YouTube</dt><dd>Videos up to 4K, playlists and whole channels, using the YouTube account you’re signed in with.</dd></div>
+      <div><dt>Streams</dt><dd>HLS and DASH players on any site, including ones that load their video from a different server, merged into one MP4.</dd></div>
+      <div><dt>Audio</dt><dd>Take just the sound from a video. Turn on the audio check to see the real bandwidth, loudness in LUFS, true peak, BPM and key.</dd></div>
+      <div><dt>Clips</dt><dd>Save only the part you need by setting a start and end time.</dd></div>
+      <div><dt>Every tab</dt><dd>Switch to All tabs to see what’s playing everywhere, grouped by tab, and download it without changing tabs.</dd></div>
+      <div><dt>Your way</dt><dd>Name templates, a folder per site, artist and title tags, cover art, and a list of sites Snag should ignore.</dd></div>
+    </dl>
+    <figure class="side-shot">
+      <img src="/img/panel-all-tabs.png" width="420" height="640" loading="lazy" alt="All tabs view: items grouped under each tab's title with a Go to tab link">
+    </figure>
+  </section>
+
+  <section class="install" id="install">
+    <h2>Install</h2>
+    <p class="lede">Snag isn’t in the browser stores. Download it from GitHub and load it once; after that it tells you when there’s a new version.</p>
+    <table class="browsers">
+      <thead><tr><th>Browser</th><th>File</th><th>Updates</th></tr></thead>
+      <tbody>
+        <tr><td>Chrome, Brave, Vivaldi, Arc</td><td><a data-asset="chrome" href="{{dl:chrome}}" download>{{file:chrome}}</a></td><td>Installs them itself</td></tr>
+        <tr><td>Microsoft Edge</td><td><a data-asset="edge" href="{{dl:edge}}" download>{{file:edge}}</a></td><td>Installs them itself</td></tr>
+        <tr><td>Opera, Opera GX</td><td><a data-asset="chrome" href="{{dl:chrome}}" download>{{file:chrome}}</a></td><td>Installs them itself</td></tr>
+        <tr><td>Firefox 140 or later</td><td><a data-asset="firefox" href="{{dl:firefox}}" download>{{file:firefox}}</a></td><td>Tells you, you download</td></tr>
+      </tbody>
+    </table>
+    <div class="install-demo">
+      <img src="/img/install-chrome.gif" width="880" height="622" loading="lazy" alt="Recording of installing Snag in Chrome: open chrome://extensions, turn on Developer mode, click Load unpacked, pick the unzipped folder">
+      <div>
+        <p>In Chrome it takes four steps: open <code>chrome://extensions</code>, turn on Developer mode, click Load unpacked and pick the unzipped folder.</p>
+        <p>The <a href="/install/">installation guide</a> has the steps and an animation for every browser. <a href="/install/?lang=ar" lang="ar" dir="rtl">دليل التثبيت بالعربية</a></p>
+      </div>
+    </div>
+  </section>
+
+  <section class="open">
+    <h2>Built in the open</h2>
+    <p>Snag’s source is on <a href="https://github.com/MollaMusicGroup/snag">GitHub</a> under the GPL-3.0, so anyone can read it, change it and share it. It stands on FFmpeg, yt-dlp’s YouTube challenge solver, mux.js and other open-source projects, all listed on its About page.</p>
+    <p>Everything happens in your browser. Snag has no servers and sends nothing about you anywhere. Apart from the sites you download from, the only place it contacts is GitHub, to check for updates.</p>
+  </section>

@@ -1,0 +1,8 @@
+# The Arabic pages used to live under /ar/. Arabic is now a switch on every page; ?lang=ar picks it and is removed from the address.
+/ar /?lang=ar 301
+/ar/ /?lang=ar 301
+/ar/install /install/?lang=ar 301
+/ar/install/ /install/?lang=ar 301
+/ar/changelog /changelog/?lang=ar 301
+/ar/changelog/ /changelog/?lang=ar 301
+/ar/* /?lang=ar 301

@@ -12,3 +12,7 @@ python3 scripts/site-media/cap_site.py             # → site/img/panel-*.png (c
 ```
 
 Needs Playwright for Python, Chrome for Testing (`CHROME=/path/to/chrome`), ffmpeg with libx264 and libvpx, and copies of `tests/fixtures/clip.mp4`, `song.ogg` and `hls/` in `demo/` (not committed twice: `cp -r tests/fixtures/{clip.mp4,song.ogg,hls} scripts/site-media/demo/`).
+
+## Share image
+
+`og.html` is the picture link previews show (WhatsApp, Discord, X, Slack…): the home page hero without its buttons. Render it to `site/img/og.png` with the site served on :8765: `(cd site && python3 -m http.server 8765) & python3 scripts/site-media/make_og.py`. The page tags add `?v=<version>` to its URL so apps fetch the new picture after each release.

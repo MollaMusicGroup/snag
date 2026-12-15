@@ -1,0 +1,24 @@
+<!doctype html>
+<!-- Share image for link previews (site/img/og.png, 1200×630). It mirrors the home page hero without the buttons.
+     Render: serve site/ on :8765, then python3 scripts/site-media/make_og.py -->
+<meta charset="utf-8">
+<link rel="stylesheet" href="/style.css">
+<style>
+  html, body { margin: 0; }
+  body { width: 1200px; height: 630px; overflow: hidden; background: #fff; display: grid; grid-template-columns: 1fr 470px; }
+  .t { padding: 54px 0 0 72px; display: flex; flex-direction: column; }
+  .brand { font-size: 1.5rem; gap: .7rem; }
+  .brand img { width: 36px; height: 36px; border-radius: 9px; }
+  h1 { font-size: 112px; line-height: .92; letter-spacing: -.045em; margin: 64px 0 28px; }
+  .lede { font-size: 23px; line-height: 1.5; color: #222; max-width: 560px; margin: 0; }
+  .fine { margin-top: auto; padding-bottom: 48px; font-size: 18px; }
+  .s { background: #3F57F7; border-start-start-radius: 34px; margin-top: 54px; display: flex; justify-content: center; padding-top: 50px; overflow: hidden; }
+  .s img { width: 360px; height: fit-content; border-radius: 16px; box-shadow: 0 30px 60px -20px rgba(0, 0, 40, .45); background: #fff; }
+</style>
+<div class="t">
+  <span class="brand"><img src="/img/icon.png" alt="">Snag</span>
+  <h1>Save what’s playing.</h1>
+  <p class="lede">A browser extension that finds the video and audio on the page you’re watching and saves it as a file. YouTube, 4K streams, podcasts, plain MP4s.</p>
+  <p class="fine">Free for Chrome, Edge, Opera and Firefox. snag.mollamusic.co</p>
+</div>
+<div class="s"><img src="/img/demo-poster.png" alt=""></div>
