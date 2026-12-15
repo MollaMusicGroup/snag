@@ -1,0 +1,27 @@
+body.updater { width: auto; max-height: none; min-height: 100vh; overflow: auto; }
+html:has(body.updater) { overflow: auto; }
+.updater main { flex: none; align-content: start; overflow: visible; width: 100%; max-width: 560px; margin: 0 auto; padding: 48px 20px 40px; display: grid; gap: 14px; }
+.u-head { display: flex; gap: 14px; align-items: center; margin-bottom: 6px; }
+.u-head img { border-radius: 11px; }
+.u-head h1 { margin: 0; font-size: 22px; font-weight: 700; letter-spacing: -.01em; }
+.u-head p { margin: 2px 0 0; }
+.u-card { background: var(--panel); border-radius: 16px; padding: 16px 18px; }
+.u-card h2 { margin: 0 0 8px; font-size: 15px; font-weight: 700; }
+.u-card p { margin: 0 0 12px; line-height: 1.5; }
+.u-card a { color: var(--accent-text); font-weight: 600; }
+.u-card code { background: var(--raise); padding: 1px 5px; border-radius: 5px; font-size: 12.5px; }
+#u-notes { margin: 0 0 10px; white-space: pre-wrap; font: inherit; font-size: 13.5px; line-height: 1.55; max-height: 280px; overflow: auto; }
+.u-list { margin: 0; padding: 0; list-style: none; counter-reset: s; display: grid; gap: 16px; }
+.u-list li { counter-increment: s; display: grid; gap: 6px; padding-left: 36px; position: relative; justify-items: start; }
+.u-list li::before { content: counter(s); position: absolute; left: 0; top: -1px; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; background: var(--raise); font-weight: 700; font-size: 12.5px; }
+.u-list li.done::before { content: "✓"; background: var(--accent); color: var(--on-accent); }
+.u-list li > b { font-size: 14px; }
+.u-list li > span { font-size: 13px; line-height: 1.45; }
+.u-list button { margin-top: 4px; }
+.btn-primary { display: inline-block; border: 0; background: var(--accent); color: var(--on-accent) !important; border-radius: 10px; padding: 9px 16px; font-weight: 700; font-size: 13.5px; text-decoration: none; cursor: pointer; }
+.btn-primary:hover { background: var(--accent-hi); }
+.btn-primary:disabled { opacity: .45; cursor: default; background: var(--accent); }
+.u-meter { width: 100%; height: 6px; border-radius: 3px; background: var(--track); overflow: hidden; }
+.u-meter i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .2s; }
+.u-error { color: var(--red); margin: 0; font-weight: 600; font-size: 13.5px; }
+.u-foot { margin: 0; text-align: center; }

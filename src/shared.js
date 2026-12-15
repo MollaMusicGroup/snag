@@ -24,6 +24,8 @@ export const DEFAULT_SETTINGS = {
   blocklist: [],                    // ['xxx.com', '*.xxx.com', 'ads*.example.*']                  // retry network failures twice
   siteFolders: [],                  // legacy — migrated into siteRules
   siteRules: [],                    // [{ host: '*.vimeo.com', folder, mode: ''|'video'|'audio', audioFormat: ''|..., alsoAudio: ''|'on'|'off' }]
+  updateRepo: '',          // GitHub owner/repo that publishes Snag releases
+  updateAuto: true,        // check once a day
   recentFolders: []
 };
 

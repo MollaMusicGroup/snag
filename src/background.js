@@ -3,7 +3,7 @@ import { getSettings, saveSettings, applyTemplate, sanitizeFolder, sanitizeName,
 
 /* settings cache (webRequest listeners need answers synchronously) */
 let S = { ...DEFAULT_SETTINGS };
-getSettings().then(v => { S = v; syncContextMenu(); });
+const settingsReady = getSettings().then(v => { S = v; syncContextMenu(); });
 chrome.storage.onChanged.addListener((ch, area) => {
   if (area !== 'local' || !ch.settings) return;
   const before = S;
@@ -11,7 +11,33 @@ chrome.storage.onChanged.addListener((ch, area) => {
   if (before.featContextMenu !== S.featContextMenu) syncContextMenu();
   if (JSON.stringify(before.blocklist) !== JSON.stringify(S.blocklist) || before.featYouTube !== S.featYouTube || before.featStreams !== S.featStreams
       || before.featFiles !== S.featFiles || before.featPlaylists !== S.featPlaylists) purgeDisallowed();
+  if (before.updateRepo !== S.updateRepo && S.updateRepo) runUpdateCheck();
 });
+
+/* ───────────── self-update (GitHub releases) ───────────── */
+async function runUpdateCheck() {
+  await settingsReady;
+  if (!S.updateRepo) return null;
+  const res = await checkForUpdate(S.updateRepo);
+  if (res.newer && S.notify !== false && res.notifiedFor !== res.latest.version) {
+    chrome.notifications.create('update', {
+      type: 'basic', iconUrl: 'icons/icon128.png', title: `Snag ${res.latest.version} is out`,
+      message: 'Click to install the update.', priority: 1,
+    });
+    await chrome.storage.local.set({ update: { ...res, notifiedFor: res.latest.version } });
+  }
+  chrome.action.setBadgeText({ text: res.newer ? '↑' : '' }).catch(() => {});
+  return res;
+}
+function scheduleUpdateChecks() {
+  if (S.updateAuto && S.updateRepo) chrome.alarms.create('snag-update', { delayInMinutes: 1, periodInMinutes: 24 * 60 });
+  else chrome.alarms.clear('snag-update');
+}
+chrome.alarms.onAlarm.addListener(a => { if (a.name === 'snag-update') runUpdateCheck(); });
+chrome.storage.onChanged.addListener((ch, area) => {
+  if (area === 'local' && ch.settings) { const o = ch.settings.oldValue || {}, n = ch.settings.newValue || {}; if (o.updateAuto !== n.updateAuto || o.updateRepo !== n.updateRepo) scheduleUpdateChecks(); }
+});
+const openUpdater = () => chrome.tabs.create({ url: chrome.runtime.getURL('ui/update.html') });
 
 /* which site each tab is on — for the blacklist */
 const tabHost = new Map();
@@ -44,6 +70,7 @@ function syncContextMenu() {
   })));
 }
 import { isMaster, parseMaster, parseMedia, qualityLabel } from './hls.js';
+import { checkForUpdate } from './update.js';
 
 /* ───────────────────────── detection ───────────────────────── */
 
@@ -863,6 +890,7 @@ async function finishJob(job, patch) {
   }
 }
 chrome.notifications.onClicked.addListener(async nid => {
+  if (nid === 'update') { chrome.notifications.clear('update'); return openUpdater(); }
   if (!nid.startsWith('job-')) return;
   const job = (await loadJobs()).find(j => j.id === nid.slice(4));
   if (job?.downloadId) chrome.downloads.show(job.downloadId);
@@ -988,6 +1016,8 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
         return true;
       case 'yt-info': if (sender.tab && S.featYouTube && !pageBlocked(sender.tab.id)) await addYtItem(sender.tab.id, { ...msg.data, docs: sender.documentId ? [sender.documentId] : [] }); return true;
       case 'yt-refresh': if (msg.tabId) chrome.tabs.sendMessage(msg.tabId, { type: 'yt-refresh' }).catch(() => {}); return true;
+      case 'update-check': return await runUpdateCheck();
+      case 'update-open': await openUpdater(); return true;
       case 'openSidePanel':
         await chrome.sidePanel.open({ windowId: msg.windowId });
         return true;
@@ -1014,7 +1044,7 @@ async function recoverJobs() {
   persistJobs(true);
   schedule();
 }
-chrome.runtime.onStartup.addListener(recoverJobs);
+chrome.runtime.onStartup.addListener(async () => { await recoverJobs(); await settingsReady; scheduleUpdateChecks(); });
 
 chrome.runtime.onInstalled.addListener(async () => {
   // one-time migration to 1.8: audio copy off by default; per-site folders become site rules
@@ -1026,6 +1056,10 @@ chrome.runtime.onInstalled.addListener(async () => {
   }
   syncContextMenu();
   await recoverJobs();
+  await settingsReady; scheduleUpdateChecks();
+  // just updated: forget the old "update available" state
+  const u = (await chrome.storage.local.get('update')).update;
+  if (u) runUpdateCheck();
 });
 
 chrome.contextMenus.onClicked.addListener(async (info, tab) => {

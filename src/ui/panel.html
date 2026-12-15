@@ -11,7 +11,7 @@
 <header class="top">
   <div class="brand"><img src="../icons/icon32.png" alt=""><span>Snag</span></div>
   <nav class="tabs" role="tablist" aria-label="Views">
-    <button class="tab active" data-view="media" role="tab">This page<b id="cnt-media" class="count" hidden></b></button>
+    <button class="tab active" data-view="media" role="tab">Media<b id="cnt-media" class="count" hidden></b></button>
     <button class="tab" data-view="jobs" role="tab">Downloads<b id="cnt-jobs" class="count" hidden></b></button>
   </nav>
   <button class="icon-btn tab-icon" data-view="settings" title="Settings" aria-label="Settings">
@@ -23,8 +23,17 @@
 </header>
 
 <main>
+  <div class="upd-banner" id="upd-banner" hidden>
+    <span><b id="upd-banner-v"></b> is out</span>
+    <button class="btn-quiet" id="btn-upd-open">Update</button>
+  </div>
   <!-- ───── found on this page ───── -->
   <section id="view-media" class="view active" aria-label="Found on this page">
+    <div class="scope-row">
+      <div class="seg scope" id="scope" role="tablist" aria-label="Which tabs">
+        <button class="on" data-scope="current" role="tab">Current tab</button><button data-scope="all" role="tab">All tabs <b id="cnt-all" class="count small" hidden></b></button>
+      </div>
+    </div>
     <div class="bar-row">
       <div class="page-info"><img id="page-fav" alt=""><span id="page-title"></span></div>
       <div class="bar-actions">
@@ -37,12 +46,17 @@
     <div id="media-empty" class="empty">
       <div class="empty-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22"><path d="M8 5.5v13l10.5-6.5z" fill="currentColor"/></svg></div>
       <p class="empty-title"><b>Nothing playing yet</b></p>
-      <p class="muted">Start the video or song on this page — it shows up here as soon as it streams.</p>
+      <p class="muted"></p>
     </div>
   </section>
 
   <!-- ───── downloads ───── -->
   <section id="view-jobs" class="view" aria-label="Downloads">
+    <div class="summary" id="job-summary" hidden>
+      <div class="sum-text"><b id="sum-main"></b><span id="sum-sub"></span></div>
+      <button class="btn-quiet" id="btn-pause-all">Pause all</button>
+    </div>
+    <div class="search-row"><input id="job-search" type="search" placeholder="Search downloads" spellcheck="false" aria-label="Search downloads"></div>
     <div class="bar-row">
       <div class="seg" id="job-filter">
         <button class="on" data-f="all">All</button><button data-f="active">Active</button><button data-f="done">Done</button><button data-f="failed">Failed</button>
@@ -191,6 +205,18 @@
       <p class="hint">Finds and downloads video and audio on the pages you visit. Everything included, no account, no tracking.</p>
     </div>
     <div class="group" data-stab="about">
+      <h3>Updates</h3>
+      <p class="hint">Snag installs new versions from its GitHub releases.</p>
+      <div class="rule-form upd-form">
+        <input id="s-repo" type="text" placeholder="owner/repo on GitHub" spellcheck="false" aria-label="GitHub repo">
+        <button class="btn-quiet" id="btn-check-upd">Check now</button>
+      </div>
+      <p class="hint" id="upd-status"></p>
+<div class="feat-list">
+      <label class="switch"><input type="checkbox" id="s-upd-auto"><span class="knob"></span><span><b>Check every day</b><small>Shows a notification when a new version is out</small></span></label>
+      </div>
+    </div>
+    <div class="group" data-stab="about">
       <h3>Sources</h3>
       <p class="hint">Open-source projects Snag is built on.</p>
       <table class="sources">
@@ -203,6 +229,7 @@
           <tr><td><a href="https://github.com/videojs/mux.js" target="_blank" rel="noopener">mux.js</a></td><td>Turning HLS streams into MP4</td><td><a href="https://github.com/videojs/mux.js/blob/main/LICENSE" target="_blank" rel="noopener">Apache-2.0</a></td></tr>
           <tr><td><a href="https://github.com/meriyah/meriyah" target="_blank" rel="noopener">meriyah</a></td><td>Reading YouTube's player code</td><td><a href="https://github.com/meriyah/meriyah/blob/main/LICENSE.md" target="_blank" rel="noopener">ISC</a></td></tr>
           <tr><td><a href="https://github.com/davidbonnet/astring" target="_blank" rel="noopener">astring</a></td><td>Rebuilding YouTube's player code</td><td><a href="https://github.com/davidbonnet/astring/blob/main/LICENSE" target="_blank" rel="noopener">MIT</a></td></tr>
+          <tr><td><a href="https://github.com/101arrowz/fflate" target="_blank" rel="noopener">fflate</a></td><td>Unpacking updates</td><td><a href="https://github.com/101arrowz/fflate/blob/master/LICENSE" target="_blank" rel="noopener">MIT</a></td></tr>
           <tr><td><a href="https://github.com/googlefonts/dm-fonts" target="_blank" rel="noopener">DM Sans</a></td><td>Typeface</td><td><a href="https://openfontlicense.org" target="_blank" rel="noopener">OFL 1.1</a></td></tr>
         </tbody>
       </table>
@@ -302,6 +329,15 @@
       </div>
     </div>
   </article>
+</template>
+
+<template id="tpl-tabgroup">
+  <div class="tab-group">
+    <img class="tg-fav" alt="">
+    <span class="tg-title"></span>
+    <span class="tg-count"></span>
+    <button class="text-btn tg-go">Go to tab</button>
+  </div>
 </template>
 
 <template id="tpl-job">

@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Update Snag</title>
+<link rel="icon" href="../icons/icon32.png">
+<link rel="stylesheet" href="panel.css">
+<link rel="stylesheet" href="update.css">
+<script type="module" src="update.js"></script>
+</head>
+<body class="updater">
+<main>
+  <header class="u-head">
+    <img src="../icons/icon48.png" alt="" width="40" height="40">
+    <div>
+      <h1 id="u-title">Update Snag</h1>
+      <p class="muted" id="u-sub">Checking…</p>
+    </div>
+  </header>
+
+  <section class="u-card" id="u-notes-card" hidden>
+    <h2>What's new in <span id="u-new"></span></h2>
+    <pre id="u-notes"></pre>
+    <a id="u-page" target="_blank" rel="noopener">See the release on GitHub</a>
+  </section>
+
+  <section class="u-card" id="u-packed" hidden>
+    <h2>Install it by hand</h2>
+    <p>This copy of Snag wasn't loaded with “Load unpacked”, so it can't replace its own files. Download the release, unzip it over your Snag folder, then press Reload on <code>chrome://extensions</code>.</p>
+    <a class="btn-primary" id="u-download" target="_blank" rel="noopener">Download the release</a>
+  </section>
+
+  <section class="u-card" id="u-steps" hidden>
+    <ol class="u-list">
+      <li id="st-folder">
+        <b>Allow Snag to update its folder</b>
+        <span class="muted" id="st-folder-text">Pick the folder you chose in “Load unpacked”. Snag asks once and remembers it.</span>
+        <button class="btn-quiet" id="btn-folder">Choose Snag's folder</button>
+      </li>
+      <li id="st-install">
+        <b>Install</b>
+        <span class="muted" id="st-install-text">Snag downloads the release, replaces its files and restarts. Your settings and download history stay.</span>
+        <div class="u-meter" id="u-meter" hidden><i></i></div>
+        <button class="btn-primary" id="btn-install" disabled>Install update</button>
+      </li>
+    </ol>
+  </section>
+
+  <p class="u-error" id="u-error" hidden></p>
+  <p class="u-foot"><button class="text-btn" id="btn-recheck">Check again</button></p>
+</main>
+</body>
+</html>

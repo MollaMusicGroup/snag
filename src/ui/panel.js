@@ -31,8 +31,39 @@ $$('.subtabs button').forEach(b => b.onclick = () => { showSubtab(b.dataset.stab
 showSubtab((() => { try { return localStorage.getItem('snag-subtab') || 'general'; } catch { return 'general'; } })());
 $('#about-version').textContent = chrome.runtime.getManifest().version;
 
+/* ───────────── updates ───────────── */
+const repoOf = v => { const m = String(v || '').trim().replace(/^https?:\/\//, '').replace(/^(www\.)?github\.com\//, '').replace(/\.git$/, '').match(/^([\w.-]+)\/([\w.-]+)/); return m ? `${m[1]}/${m[2]}` : ''; };
+function paintUpdate(u) {
+  const v = chrome.runtime.getManifest().version;
+  const newer = !!(u?.newer && u.latest);
+  $('#upd-banner').hidden = !newer;
+  if (newer) $('#upd-banner-v').textContent = `Snag ${u.latest.version}`;
+  const st = $('#upd-status');
+  st.classList.toggle('err', !!u?.error);
+  if (!settings?.updateRepo) st.textContent = 'Add the repo to turn updates on.';
+  else if (u?.error) st.textContent = u.error;
+  else if (newer) st.textContent = `Version ${u.latest.version} is available (you have ${v}).`;
+  else if (u?.checkedAt) st.textContent = `Up to date · checked ${new Date(u.checkedAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}`;
+  else st.textContent = '';
+}
+$('#btn-upd-open').onclick = () => send({ type: 'update-open' });
+$('#btn-check-upd').onclick = async () => {
+  const repo = repoOf($('#s-repo').value);
+  if (!repo) { $('#upd-status').textContent = 'Use the form owner/repo, for example molla/snag.'; $('#upd-status').classList.add('err'); return; }
+  if (repo !== settings.updateRepo) await update({ updateRepo: repo });
+  $('#upd-status').classList.remove('err'); $('#upd-status').textContent = 'Checking…';
+  const u = await send({ type: 'update-check' });
+  paintUpdate(u);
+  if (u?.newer) send({ type: 'update-open' });
+};
+$('#s-repo').onchange = async e => { const repo = repoOf(e.target.value); if (repo || !e.target.value.trim()) await update({ updateRepo: repo }); };
+$('#s-upd-auto').onchange = e => update({ updateAuto: e.target.checked });
+
+
 let settings, tabId, windowId, media = [], jobs = [], dirHandle = null, currentUrl = '';
 let showDownloaded = false;
+let scope = 'current';            // 'current' | 'all' — always opens on the current tab
+let tabMeta = new Map();          // tabId -> { title, favIconUrl, url, windowId, index }
 const live = new Map(); // downloadId -> {bytes, t, speed}
 
 function toast(t) {
@@ -66,9 +97,33 @@ async function loadMedia() {
   tabId = t.id; windowId = t.windowId; currentUrl = t.url || '';
   $('#page-title').textContent = t.title || t.url || '';
   $('#page-fav').src = t.favIconUrl || '../icons/icon16.png';
-  media = (await send({ type: 'getMedia', tabId })) || [];
+  const tabs = await chrome.tabs.query({});
+  tabMeta = new Map(tabs.map(x => [x.id, { title: x.title || x.url || '', favIconUrl: x.favIconUrl || '', url: x.url || '', windowId: x.windowId, index: x.index }]));
+  if (scope === 'all') {
+    const all = await chrome.storage.session.get(null);
+    media = Object.entries(all).filter(([k]) => k.startsWith('media:')).flatMap(([k, v]) => {
+      const id = Number(k.slice(6));
+      return tabMeta.has(id) ? (v || []).map(m => ({ ...m, tabId: id })) : [];
+    });
+  } else {
+    media = ((await send({ type: 'getMedia', tabId })) || []).map(m => ({ ...m, tabId }));
+  }
   renderMedia();
+  updateAllCount();
 }
+// how many new items exist across every tab (shown on the "All tabs" switch)
+async function updateAllCount() {
+  const all = await chrome.storage.session.get(null);
+  const n = Object.entries(all).filter(([k]) => k.startsWith('media:') && tabMeta.has(Number(k.slice(6)))).reduce((a, [, v]) => a + (v || []).filter(m => !m.hidden).length, 0);
+  const b = $('#cnt-all'); b.textContent = n; b.dataset.n = n; b.hidden = !n;
+}
+$$('#scope button').forEach(b => b.onclick = () => {
+  scope = b.dataset.scope;
+  $$('#scope button').forEach(x => x.classList.toggle('on', x === b));
+  $('.bar-row .page-info', $('#view-media')).style.visibility = scope === 'all' ? 'hidden' : '';
+  cardState.clear(); $('#media-list').innerHTML = '';
+  loadMedia();
+});
 
 function visibleMedia() {
   const min = (settings.minSizeKB || 0) * 1024;
@@ -203,31 +258,59 @@ function renderMedia() {
   const curHost = (() => { try { return new URL(currentUrl).hostname; } catch { return ''; } })();
   const blocked = hostBlocked(curHost, settings.blocklist);
   const nHidden = media.filter(m => m.hidden).length;
-  $('#media-empty .empty-title b').textContent = blocked ? 'This site is blocked' : nHidden ? 'All caught up' : 'Nothing playing yet';
-  $('#media-empty .muted').textContent = blocked ? 'You blocked it in Settings → Blocked websites, so Snag ignores it.' : nHidden
-    ? 'Everything from this page is in Downloads. Play something else to grab more.'
-    : 'Start the video or song on this page — it shows up here as soon as it streams.';
+  const all = scope === 'all';
+  $('#media-empty .empty-title b').textContent = !all && blocked ? 'This site is blocked' : nHidden ? 'All caught up' : all ? 'Nothing playing in any tab' : 'Nothing playing in this tab';
+  $('#media-empty .muted').textContent = !all && blocked ? 'You blocked it in Settings → Sites, so Snag ignores it.' : nHidden
+    ? 'Everything found is in Downloads. Play something else to grab more.'
+    : all ? 'Start a video or song in any tab — it shows up here as soon as it streams.' : 'Start the video or song in this tab — it shows up here as soon as it streams.';
   $('#btn-shown').hidden = !nHidden;
   $('#btn-shown').textContent = showDownloaded ? 'Hide downloaded' : `Show downloaded (${nHidden})`;
   $('#btn-all').hidden = items.filter(m => !m.hidden).length < 2;
   const nNew = items.filter(m => !m.hidden).length;
   const pill = $('#cnt-media'); pill.textContent = nNew; pill.dataset.n = nNew; pill.hidden = !nNew;
+  if (scope === 'current') { const b = $('#cnt-all'); if (b && Number(b.dataset.n || 0) < nNew) { b.textContent = nNew; b.dataset.n = nNew; b.hidden = !nNew; } }
 
-  const keep = new Set(items.map(i => i.id));
-  $$('.item', list).forEach(c => { if (!keep.has(c.dataset.id)) { stopPreview($('.preview', c)); c.remove(); } });
-
-  items.forEach((m, idx) => {
-    let card = list.querySelector(`.item[data-id="${m.id}"]`);
-    if (!card) {
-      card = $('#tpl-media').content.firstElementChild.cloneNode(true);
-      card.dataset.id = m.id;
-      wireMediaCard(card);
+  // build the wanted order of nodes: (tab header) + cards
+  const nodes = [];
+  const groups = new Map();
+  for (const m of items) { if (!groups.has(m.tabId)) groups.set(m.tabId, []); groups.get(m.tabId).push(m); }
+  const order = [...groups.keys()].sort((a, b) => (b === tabId) - (a === tabId) || ((tabMeta.get(a)?.windowId ?? 0) - (tabMeta.get(b)?.windowId ?? 0)) || ((tabMeta.get(a)?.index ?? 0) - (tabMeta.get(b)?.index ?? 0)));
+  for (const tid of order) {
+    if (scope === 'all') {
+      let h = list.querySelector(`.tab-group[data-tab="${tid}"]`);
+      if (!h) {
+        h = $('#tpl-tabgroup').content.firstElementChild.cloneNode(true);
+        h.dataset.tab = tid;
+        $('.tg-go', h).onclick = async () => { const t = tabMeta.get(tid); await chrome.tabs.update(tid, { active: true }); if (t) chrome.windows.update(t.windowId, { focused: true }); };
+      }
+      const t = tabMeta.get(tid) || {};
+      $('.tg-fav', h).src = t.favIconUrl || '../icons/icon16.png';
+      $('.tg-title', h).textContent = t.title || 'Tab';
+      $('.tg-count', h).textContent = groups.get(tid).length > 1 ? `${groups.get(tid).length} items` : '';
+      h.classList.toggle('current', tid === tabId);
+      nodes.push(h);
     }
-    card.classList.toggle('downloaded', !!m.hidden);
-    card.classList.remove('leaving');
-    try { paintCard(card, m); } catch (e) { console.error('Snag: could not draw item', m, e); }
-    if (list.children[idx] !== card) list.insertBefore(card, list.children[idx] || null);
-  });
+    for (const m of groups.get(tid)) {
+      let card = list.querySelector(`.item[data-id="${m.id}"]`);
+      if (!card) {
+        card = $('#tpl-media').content.firstElementChild.cloneNode(true);
+        card.dataset.id = m.id;
+        wireMediaCard(card);
+      }
+      card.classList.toggle('downloaded', !!m.hidden);
+      card.classList.remove('leaving');
+      try { paintCard(card, m); } catch (e) { console.error('Snag: could not draw item', m, e); }
+      nodes.push(card);
+    }
+  }
+  reconcile(list, nodes, n => { if (n.classList.contains('item')) stopPreview($('.preview', n)); });
+}
+
+/** Make `parent`'s children exactly `nodes`, in order, moving existing elements instead of re-creating them. */
+function reconcile(parent, nodes, onRemove) {
+  const want = new Set(nodes);
+  [...parent.children].forEach(c => { if (!want.has(c)) { onRemove?.(c); c.remove(); } });
+  nodes.forEach((n, i) => { if (parent.children[i] !== n) parent.insertBefore(n, parent.children[i] || null); });
 }
 
 function paintCard(card, m) {
@@ -349,7 +432,7 @@ function wireMediaCard(card) {
     if (row) { st.sel[st.mode] = row.dataset.value; repaint(); return; }
     const chip = e.target.closest('.chips button[data-fmt]');
     if (chip) { st.fmt = chip.dataset.fmt; repaint(); return; }
-    if (e.target.closest('.yt-retry')) { send({ type: 'yt-refresh', tabId }); toast('Asking YouTube again…'); }
+    if (e.target.closest('.yt-retry')) { send({ type: 'yt-refresh', tabId: m.tabId ?? tabId }); toast('Asking YouTube again…'); }
   });
   $('.also input', card).onchange = e => { const m = item(); if (m) { stateOf(m).also = e.target.checked; repaint(); } };
   $('.fname', card).oninput = () => { const m = item(); if (m) stateOf(m).nameEdited = true; };
@@ -382,7 +465,7 @@ function wireMediaCard(card) {
   };
   $('.target', card).onchange = () => syncFolderLabel(card);
   $('.copy', card).onclick = async () => { await navigator.clipboard.writeText(item().url); toast('Link copied'); };
-  $('.hide', card).onclick = async () => { await send({ type: 'hideMedia', tabId, id: item().id }); };
+  $('.hide', card).onclick = async () => { const m = item(); await send({ type: 'hideMedia', tabId: m.tabId ?? tabId, id: m.id }); };
 
   const pv = $('.preview', card);
   $('.thumb', card).onclick = () => {
@@ -411,7 +494,7 @@ function wireMediaCard(card) {
     stopPreview(pv); pv.hidden = true; card.classList.remove('previewing');
     toggleSheet(card, false);
     if (!showDownloaded) card.classList.add('leaving');
-    await send({ type: 'hideMedia', tabId, id: m.id });
+    await send({ type: 'hideMedia', tabId: m.tabId ?? tabId, id: m.id });
     toast(job?.batch ? `${job.batch} downloads queued — see Downloads` : ch.mode === 'audio' ? 'Audio is downloading — see Downloads' : 'Video is downloading — see Downloads');
   };
 }
@@ -422,7 +505,7 @@ async function ensureDiskAccess(target) {
   try { return (await dirPermission(dirHandle, true)) === 'granted'; } catch { return false; }
 }
 
-$('#btn-clear').onclick = () => send({ type: 'clearMedia', tabId });
+$('#btn-clear').onclick = async () => { for (const t of scope === 'all' ? [...new Set(media.map(m => m.tabId))] : [tabId]) await send({ type: 'clearMedia', tabId: t }); };
 $('#btn-shown').onclick = () => { showDownloaded = !showDownloaded; renderMedia(); };
 $('#btn-all').onclick = async () => {
   await ensureDiskAccess(settings.target);
@@ -430,7 +513,7 @@ $('#btn-all').onclick = async () => {
     const st = stateOf(m), ch = currentChoice(m);
     const job = await send({ type: 'download', item: m, opts: { mode: ch.mode, videoItag: ch.videoItag, audioItag: ch.audioItag, variantUrl: ch.variantUrl,
       audioOnlyUrl: ch.audioOnlyUrl, videoRep: ch.videoRep, audioRep: ch.audioRep, audioFormat: st.fmt, alsoAudio: ch.mode === 'video' && st.also } });
-    if (!job?.error) await send({ type: 'hideMedia', tabId, id: m.id });
+    if (!job?.error) await send({ type: 'hideMedia', tabId: m.tabId ?? tabId, id: m.id });
   }
   toast('Everything is downloading'); show('jobs');
 };
@@ -502,14 +585,32 @@ function renderJobs() {
   const list = $('#job-list');
   const activeN = jobs.filter(j => ACTIVE.has(j.state)).length;
   const pill = $('#cnt-jobs'); pill.textContent = activeN; pill.dataset.n = activeN; pill.hidden = !activeN;
-  const filtered = jobs.filter(j => jobFilter === 'all' || (jobFilter === 'active' && ACTIVE.has(j.state)) ||
-    (jobFilter === 'done' && j.state === 'done') || (jobFilter === 'failed' && ['error', 'cancelled'].includes(j.state)));
+  const q = ($('#job-search').value || '').trim().toLowerCase();
+  const filtered = jobs.filter(j => (jobFilter === 'all' || (jobFilter === 'active' && ACTIVE.has(j.state)) ||
+    (jobFilter === 'done' && j.state === 'done') || (jobFilter === 'failed' && ['error', 'cancelled'].includes(j.state)))
+    && (!q || `${j.name}.${j.ext} ${j.title || ''} ${j.site || ''} ${j.batch?.title || ''}`.toLowerCase().includes(q)));
   $('#jobs-empty').hidden = filtered.length > 0;
+  $('#jobs-empty p').textContent = q ? `No downloads match “${q}”.` : 'Your downloads will appear here.';
+  renderSummary();
 
-  const keep = new Set(filtered.map(j => j.id));
-  $$('.job', list).forEach(c => { if (!keep.has(c.dataset.id)) c.remove(); });
+  // groups: In progress · Today · Yesterday · Earlier
+  const day = t => { const d = new Date(t); d.setHours(0, 0, 0, 0); return d.getTime(); };
+  const today = day(Date.now()), yesterday = today - 86400000;
+  const groupOf = j => ACTIVE.has(j.state) ? 'In progress' : day(j.finishedAt || j.createdAt) >= today ? 'Today' : day(j.finishedAt || j.createdAt) >= yesterday ? 'Yesterday' : 'Earlier';
+  const nodes = [];
+  let lastGroup = null;
+  const sorted = [...filtered].sort((a, b) => (ACTIVE.has(b.state) - ACTIVE.has(a.state)) || ((b.finishedAt || b.createdAt) - (a.finishedAt || a.createdAt)));
+  const counts = {}; sorted.forEach(j => { const g = groupOf(j); counts[g] = (counts[g] || 0) + 1; });
 
-  filtered.forEach((j, idx) => {
+  sorted.forEach((j) => {
+    const g = groupOf(j);
+    if (g !== lastGroup) {
+      lastGroup = g;
+      let h = list.querySelector(`.job-group-h[data-g="${g}"]`);
+      if (!h) { h = document.createElement('div'); h.className = 'job-group-h'; h.dataset.g = g; h.innerHTML = '<span></span><span></span>'; }
+      h.firstChild.textContent = g; h.lastChild.textContent = counts[g];
+      nodes.push(h);
+    }
     let card = list.querySelector(`.job[data-id="${j.id}"]`);
     if (!card) { card = $('#tpl-job').content.firstElementChild.cloneNode(true); card.dataset.id = j.id; }
     card.className = 'job ' + j.state;
@@ -590,9 +691,31 @@ function renderJobs() {
       if (['error', 'cancelled'].includes(j.state)) act.append(actionBtn(IC.retry, 'Retry', () => send({ type: 'retry', jobId: j.id })));
       if (!ACTIVE.has(j.state)) act.append(actionBtn(IC.trash, 'Remove from list', () => send({ type: 'removeJob', jobId: j.id })));
     }
-    if (list.children[idx] !== card) list.insertBefore(card, list.children[idx] || null);
+    nodes.push(card);
   });
+  reconcile(list, nodes);
 }
+
+function renderSummary() {
+  const running = jobs.filter(j => j.state === 'downloading' || j.state === 'starting');
+  const waiting = jobs.filter(j => j.state === 'queued').length;
+  const paused = jobs.filter(j => j.state === 'paused').length;
+  const box = $('#job-summary');
+  box.hidden = !running.length && !waiting && !paused;
+  if (box.hidden) return;
+  const speed = running.reduce((a, j) => a + (jobProgress(j).speed || 0), 0);
+  const left = running.reduce((a, j) => { const p = jobProgress(j); return a + (p.total ? Math.max(0, p.total - p.received) : 0); }, 0);
+  $('#sum-main').textContent = running.length ? `${running.length} downloading${speed > 0 ? ' · ' + formatBytes(speed) + '/s' : ''}` : paused ? `${paused} paused` : `${waiting} waiting`;
+  $('#sum-sub').textContent = [waiting && running.length ? `${waiting} waiting` : '', paused && running.length ? `${paused} paused` : '', left && speed > 0 ? eta(left / speed) : ''].filter(Boolean).join(' · ');
+  const allPaused = !running.length && paused;
+  $('#btn-pause-all').textContent = allPaused ? 'Resume all' : 'Pause all';
+  $('#btn-pause-all').hidden = !running.length && !paused;
+}
+$('#btn-pause-all').onclick = async () => {
+  const resume = $('#btn-pause-all').textContent === 'Resume all';
+  for (const j of jobs.filter(j => resume ? j.state === 'paused' : j.state === 'downloading')) await send({ type: resume ? 'resume' : 'pause', jobId: j.id });
+};
+$('#job-search').oninput = () => renderJobs();
 // light whole LEDs only (segment = 7px + 3px gap)
 const ledWidth = pct => Math.max(0, Math.min(100, pct)) + '%';
 const escapeHtml = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -601,6 +724,9 @@ async function loadJobs() { jobs = (await chrome.storage.local.get('jobs')).jobs
 
 /* ───────────── settings ───────────── */
 function renderSettings() {
+  if (document.activeElement !== $('#s-repo')) $('#s-repo').value = settings.updateRepo || '';
+  $('#s-upd-auto').checked = settings.updateAuto !== false;
+  $('#s-upd-auto').disabled = !settings.updateRepo;
   $('#s-template').value = settings.nameTemplate;
   $('#tpl-preview').textContent = applyTemplate(settings.nameTemplate, { title: 'Big Buck Bunny', site: 'example.com', quality: '1080p', ext: 'mp4' }) + '.mp4';
   $$('#s-target input').forEach(r => { r.checked = r.value === settings.target; r.disabled = r.value === 'disk' && !dirHandle; });
@@ -688,17 +814,25 @@ $('#btn-unpick').onclick = async () => { await clearDirHandle(); dirHandle = nul
 
 /* ───────────── live updates ───────────── */
 chrome.storage.onChanged.addListener((ch, area) => {
-  if (area === 'session' && ch['media:' + tabId]) { media = ch['media:' + tabId].newValue || []; renderMedia(); }
+  if (area === 'session') {
+    const keys = Object.keys(ch).filter(k => k.startsWith('media:'));
+    if (scope === 'all' && keys.length) { clearTimeout(window.__allT); window.__allT = setTimeout(loadMedia, 120); }
+    else if (ch['media:' + tabId]) { media = (ch['media:' + tabId].newValue || []).map(m => ({ ...m, tabId })); renderMedia(); }
+    if (keys.length && scope === 'current') { clearTimeout(window.__cntT); window.__cntT = setTimeout(updateAllCount, 200); }
+  }
   if (area === 'local' && ch.jobs) { jobs = ch.jobs.newValue || []; renderJobs(); }
+  if (area === 'local' && ch.update) paintUpdate(ch.update.newValue);
   if (area === 'local' && ch.settings) { settings = { ...settings, ...ch.settings.newValue }; }
 });
 if (mode !== 'tab') {
-  chrome.tabs.onActivated.addListener(() => { cardState.clear(); $('#media-list').innerHTML = ''; loadMedia(); });
-  chrome.tabs.onUpdated.addListener((id, info) => { if (id === tabId && (info.title || info.favIconUrl)) loadMedia(); });
+  chrome.tabs.onActivated.addListener(() => { if (scope === 'current') { cardState.clear(); $('#media-list').innerHTML = ''; } loadMedia(); });
+  chrome.tabs.onRemoved.addListener(() => { if (scope === 'all') loadMedia(); });
+  chrome.tabs.onUpdated.addListener((id, info) => { if ((id === tabId || scope === 'all') && (info.title || info.favIconUrl)) { clearTimeout(window.__tu); window.__tu = setTimeout(loadMedia, 150); } });
 }
 
 (async () => {
   settings = await getSettings();
+  chrome.storage.local.get('update').then(r => paintUpdate(r.update));
   applyTheme(settings.theme || 'system');
   dirHandle = await getDirHandle();
   renderSettings();

@@ -22,6 +22,10 @@ async function tx(mode, fn) {
 export const getDirHandle = () => tx('readonly', s => s.get(KEY)).catch(() => null);
 export const setDirHandle = h => tx('readwrite', s => s.put(h, KEY));
 export const clearDirHandle = () => tx('readwrite', s => s.delete(KEY));
+// other saved handles (e.g. Snag's own folder for self-updates)
+export const getHandle = key => tx('readonly', s => s.get(key)).catch(() => null);
+export const setHandle = (key, h) => tx('readwrite', s => s.put(h, key));
+export const clearHandle = key => tx('readwrite', s => s.delete(key));
 
 export async function dirPermission(handle, request = false) {
   if (!handle) return 'missing';

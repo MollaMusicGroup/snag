@@ -315,3 +315,35 @@ main { overflow-x: hidden; overscroll-behavior: contain; }
 .site-rule small { color: var(--muted); }
 #site-rules { display: grid; gap: 4px; }
 #site-rules:empty { display: none; }
+
+/* ── 1.9: scope switch, tab groups ── */
+.scope-row { margin: 0 2px 10px; }
+.seg.scope { width: 100%; }
+.seg.scope button { flex: 1; padding: 6px 0; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.count.small { min-width: 16px; height: 16px; font-size: 10px; padding: 1px 4px 0; }
+.tab-group { display: flex; align-items: center; gap: 8px; margin: 6px 4px -2px; min-width: 0; }
+.tab-group:first-child { margin-top: 0; }
+.tg-fav { width: 14px; height: 14px; border-radius: 3px; flex: none; }
+.tg-title { font-weight: 650; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.tg-count { color: var(--muted); font-size: 12px; flex: none; }
+.tg-go { margin-left: auto; flex: none; }
+.tab-group.current .tg-go { display: none; }
+
+/* ── 1.9: downloads ── */
+.summary { display: flex; align-items: center; gap: 12px; background: var(--panel); border-radius: 14px; padding: 12px 12px 12px 14px; margin-bottom: 10px; }
+.sum-text { flex: 1; min-width: 0; display: grid; }
+.sum-text b { font-size: 14px; font-weight: 700; }
+.sum-text span { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.search-row { margin-bottom: 10px; }
+.search-row input { width: 100%; background: var(--night); border: 1px solid var(--line); border-radius: 10px; padding: 8px 11px; color: var(--text); outline: none; }
+.search-row input:focus { border-color: var(--accent); }
+.job-group-h { margin: 8px 4px -2px; font-size: 12.5px; font-weight: 650; color: var(--muted); display: flex; justify-content: space-between; }
+.job-group-h:first-child { margin-top: 0; }
+
+/* ── 1.9: updates ── */
+.upd-form { display: flex; gap: 8px; }
+.upd-form input { flex: 1; min-width: 0; }
+#upd-status:empty { display: none; }
+#upd-status.err { color: var(--red); }
+.upd-banner { display: flex; align-items: center; gap: 10px; background: var(--accent-soft); color: var(--text); border-radius: 12px; padding: 8px 8px 8px 14px; margin-bottom: 10px; font-size: 13px; }
+.upd-banner span { flex: 1; }

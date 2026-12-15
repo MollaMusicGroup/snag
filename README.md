@@ -5,6 +5,19 @@ Built by Molla.
 Install: unzip → chrome://extensions → Developer mode → "Load unpacked" → pick this folder
 (if you had v1.0 loaded, remove it first or click its reload ↻ button after replacing the folder).
 
+## New in 1.9
+- **Media tab with Current tab / All tabs.** "This page" is now **Media**. It opens on the current tab; switch to **All tabs** to see everything found in every open tab, grouped by tab with **Go to tab**. Download, hide and clear act on the right tab.
+- **Downloads redesign.** A summary strip shows how many are downloading, total speed, how many are waiting and time left, with **Pause all / Resume all**. Search by name or site, and a list grouped into In progress, Today, Yesterday and Earlier.
+- **Updates from GitHub.** Settings → About → Updates: enter the repo (`owner/repo`), then **Check now**. Snag checks daily, shows a notification and a banner when a newer release is out, and the update page installs it: choose Snag's folder once, press **Install update**, and Snag replaces its files and restarts. Settings and history are kept. Works for "Load unpacked" installs only. Packed installs get a download link instead.
+
+### Publishing a release (for the updater)
+1. Bump `version` in `manifest.json`.
+2. Create a GitHub release with a tag like `v1.9.1` (the numbers in the tag are compared with the installed version).
+3. Attach a `.zip` of the extension folder as an asset. Without an asset, Snag uses the release's source zip, so keep `manifest.json` in the repo root or a single top folder.
+4. The release notes appear on the update page.
+
+Files removed in a new version stay in the folder. They're harmless, but delete them by hand if you like.
+
 ## New in 1.8
 - YouTube: switching videos is detected without reloading (YouTube's navigation event + an address watcher for
   Shorts swipes and other in-page changes); all YouTube clients are asked at once and ready-to-use links are shown
