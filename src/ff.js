@@ -1,4 +1,4 @@
-/*! Snag — Media Downloader · © 2026 Molla Music Group. All rights reserved. Built by Molla Music Group. */
+/*! Snag — Media Downloader · © 2026 Molla Music Group · SPDX-License-Identifier: GPL-3.0-or-later */
 // FFmpeg (WebAssembly) helpers: muxing, audio extraction and conversion.
 import { FFmpeg } from './lib/ffmpeg/index.js';
 

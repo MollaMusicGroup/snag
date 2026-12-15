@@ -6,3 +6,4 @@ Thumbs.db
 *.pem
 *.crx
 .env
+__pycache__/

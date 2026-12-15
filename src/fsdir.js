@@ -1,4 +1,4 @@
-/*! Snag — Media Downloader · © 2026 Molla Music Group. All rights reserved. Built by Molla Music Group. */
+/*! Snag — Media Downloader · © 2026 Molla Music Group · SPDX-License-Identifier: GPL-3.0-or-later */
 // Persist a FileSystemDirectoryHandle (picked via showDirectoryPicker) in IndexedDB.
 const DB = 'snag', STORE = 'handles', KEY = 'dir';
 

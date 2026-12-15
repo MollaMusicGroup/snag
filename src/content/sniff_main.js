@@ -1,4 +1,4 @@
-/*! Snag — Media Downloader · © 2026 Molla Music Group. All rights reserved. Built by Molla Music Group. */
+/*! Snag — Media Downloader · © 2026 Molla Music Group · SPDX-License-Identifier: GPL-3.0-or-later */
 // Runs in every page's own context. Spots stream playlists by their CONTENT (#EXTM3U / <MPD>),
 // so manifests with odd URLs or generic content types (common on movie sites) are still found.
 (() => {

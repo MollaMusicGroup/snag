@@ -1,4 +1,4 @@
-/*! Snag — Media Downloader · Built by Molla Music Group. */
+/*! Snag — Media Downloader · © 2026 Molla Music Group · SPDX-License-Identifier: GPL-3.0-or-later */
 // Rewritten by scripts/build.mjs for each target. These defaults are the dev build (Load unpacked from src/).
 export const BUILD = {
   target: 'dev',        // dev | chrome | chrome-webstore | opera | firefox

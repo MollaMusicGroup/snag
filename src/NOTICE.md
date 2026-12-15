@@ -1,8 +1,8 @@
 # Snag — Media Downloader
 
-© 2026 Molla Music Group. All rights reserved. Built by Molla Music Group.
+© 2026 Molla Music Group. Built by Molla Music Group.
 
-Snag's own code (everything outside `lib/`, `ui/fonts/` and `lib/ejs/`) is proprietary to Molla Music Group.
+Snag is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version. See `LICENSE` in the repository root. Snag's own code is everything outside `lib/` and `ui/fonts/`.
 
 ## Third-party components
 
@@ -16,6 +16,6 @@ Snag's own code (everything outside `lib/`, `ui/fonts/` and `lib/ejs/`) is propr
 | astring 1.9 | `lib/ejs/astring.min.js` | MIT |
 | DM Sans | `ui/fonts/` | SIL Open Font License 1.1 (`ui/fonts/OFL-DMSans.txt`) |
 
-Note: because the bundled FFmpeg core is GPL-licensed, distributing Snag outside Molla Music Group
-(for example on the Chrome Web Store) would require offering the corresponding source under the GPL,
-or swapping in an LGPL build of ffmpeg.wasm. Internal use carries no such obligation.
+The bundled FFmpeg core is GPL-2.0-or-later, which is why Snag as a whole is released under GPL-3.0-or-later.
+Every package built from this repository is distributed with its complete source: this repository and the
+`snag-source-<version>.zip` attached to each release. All other components above are GPL-3.0-compatible.

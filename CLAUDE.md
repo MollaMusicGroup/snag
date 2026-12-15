@@ -65,12 +65,13 @@ docs/                INSTALLATION.md + INSTALLATION.ar.md (+ install/*.gif, *.ar
 - DNR rule ids: 1–6 static YouTube UA rules, 100–900 short-lived detection referer rules, ≥1000 per-job rules. Don't collide.
 - UI: Molla brand tokens in panel.css (`--night #000`, gray `#5B5B5B`, blue `--accent #3F57F7`, white, DM Sans); dark default with `:root[data-theme="light"]`. No new colours without a token. Sentence-case copy, plain verbs, the action keeps the same name through the flow.
 - DOM: build markup with `textContent` or `setHTML()`/`parseHTML()` (panel.js) and `escapeHtml()` every dynamic value. No raw `innerHTML` with variables (AMO flags it).
-- Third-party code goes in `src/lib/` with its licence; add it to NOTICE.md and the About → Sources table.
+- Licence: GPL-3.0-or-later (forced by the GPL FFmpeg core). New first-party files start with `/*! Snag — Media Downloader · © 2026 Molla Music Group · SPDX-License-Identifier: GPL-3.0-or-later */`. Third-party code goes in `src/lib/` only if its licence is GPL-3.0-compatible (MIT, BSD, ISC, Apache-2.0, LGPL, GPL); add it to NOTICE.md and the About → Sources table.
 - Bump `version` in `src/manifest.json` AND `package.json` together, and add a `## <version> — <date>` section to CHANGELOG.md.
 
 ## Git rules
 
-- Every commit is authored by the repo owner only. Never add `Co-Authored-By`, "Generated with…" or any AI/tool attribution to commits, tags, PRs or release notes. `.githooks/commit-msg` strips them; enable with `git config core.hooksPath .githooks`.
+- Every commit is authored by the repo owner and ends with exactly one trailer: `Co-Authored-By: Claude <noreply@anthropic.com>`. No other co-authors, no "Generated with…" lines. `.githooks/commit-msg` enforces this; enable with `git config core.hooksPath .githooks`.
+- Commit dates are the real time the work was done (the history was rebuilt from each version's build time). Never backdate beyond that.
 - Use the owner's configured `user.name`/`user.email`; never pass `--author` or change git config identity.
 - Never commit `dist/`, signing keys, `.pem`, `.crx` or secrets. Store credentials live in GitHub Actions secrets only.
 - Don't push, tag or release unless asked. A `v*` tag triggers a public release.

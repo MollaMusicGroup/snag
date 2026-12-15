@@ -1,4 +1,8 @@
 #!/bin/sh
-# Keeps every commit authored by the repo owner alone: strips co-author / AI attribution trailers.
+# Commits are authored by the repo owner, with Claude credited as co-author:
+#   Co-Authored-By: Claude <noreply@anthropic.com>
+# This hook removes tool banners ("Generated with …", 🤖) and any other co-author lines.
 # Enable once per clone:  git config core.hooksPath .githooks
-sed -i.bak -E '/^[Cc]o-[Aa]uthored-[Bb]y:/d; /^Generated with /d; /🤖/d' "$1" && rm -f "$1.bak"
+sed -i.bak -E '/^Generated with /d; /🤖/d' "$1"
+sed -i.bak -E '/^[Cc]o-[Aa]uthored-[Bb]y:/{/Claude <noreply@anthropic\.com>/!d}' "$1"
+rm -f "$1.bak"

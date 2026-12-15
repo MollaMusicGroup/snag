@@ -1,4 +1,4 @@
-/*! Snag — Media Downloader · Built by Molla Music Group. */
+/*! Snag — Media Downloader · © 2026 Molla Music Group · SPDX-License-Identifier: GPL-3.0-or-later */
 import { unzipSync, strFromU8 } from '../lib/fflate.js';
 import { getSettings } from '../shared.js';
 import { checkForUpdate, cmpVer, parseRepo } from '../update.js';

@@ -47,4 +47,6 @@ Load `src/` unpacked for development; it behaves like the full `chrome` build.
 
 ## Licence
 
-© 2026 Molla Music Group. All rights reserved. Third-party components and their licences are listed in [src/NOTICE.md](src/NOTICE.md).
+Snag is free software under the [GNU General Public License v3.0 or later](LICENSE): you can use, study, share and change it, and anything you distribute that's built from it must stay under the same licence with its source available. © 2026 Molla Music Group.
+
+Third-party components and their licences are listed in [src/NOTICE.md](src/NOTICE.md). The GPL is required by the bundled FFmpeg build, and every other component is compatible with it.

@@ -25,6 +25,7 @@ Re-run a failed release for an existing tag: Actions → Release → Run workflo
 | `snag-opera-<v>.zip` | addons.opera.com |
 | `snag-firefox-<v>.zip` | unsigned Firefox package (AMO manual upload, about:debugging) |
 | `snag-firefox-<v>.xpi` | signed Firefox build (unlisted channel); users install it by hand |
+| `snag-source-<v>.zip` | complete source of that version (GPL requirement; also sent to AMO reviewers) |
 | `latest.json` | version, release page and per-browser download links. Every installed copy of Snag reads it from `releases/latest/download/latest.json` to show update notices. Don't delete it from a release. |
 
 ## GitHub settings
@@ -47,7 +48,7 @@ Variable `FIREFOX_CHANNEL`: `unlisted` (default; signed .xpi attached to the Git
 
 ## Commit authorship
 
-The workflows never push commits. Commits are yours; enable the hook once per clone so no co-author/AI trailers slip in:
+The workflows never push commits. Commits are yours, with Claude as co-author; enable the hook once per clone so nothing else slips in:
 
 ```sh
 git config core.hooksPath .githooks

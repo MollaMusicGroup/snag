@@ -56,10 +56,12 @@ jobs:
           SNAG_REPO: ${{ github.repository }}
         run: node scripts/build.mjs
 
+      - name: Source archive (GPL requires the complete source with every release)
+        run: git archive --format=zip --prefix=snag-${{ steps.v.outputs.version }}/ -o dist/snag-source-${{ steps.v.outputs.version }}.zip HEAD
+
       - name: Sign Firefox build (addons.mozilla.org)
         if: env.AMO_JWT_ISSUER != '' && env.AMO_JWT_SECRET != ''
         run: |
-          git archive --format=zip -o dist/snag-source-${{ steps.v.outputs.version }}.zip HEAD   # AMO reviewers get the readable source
           npx -y web-ext@10 sign --source-dir dist/firefox --artifacts-dir dist/signed \
             --channel "$FIREFOX_CHANNEL" --api-key "$AMO_JWT_ISSUER" --api-secret "$AMO_JWT_SECRET" \
             --upload-source-code dist/snag-source-${{ steps.v.outputs.version }}.zip \
@@ -76,7 +78,7 @@ jobs:
           GH_TOKEN: ${{ secrets.RELEASE_TOKEN || github.token }}   # a personal token makes you the release author
         run: |
           shopt -s nullglob
-          FILES=(dist/snag-chrome-${{ steps.v.outputs.version }}.zip dist/snag-chrome-webstore-*.zip dist/snag-edge-${{ steps.v.outputs.version }}.zip dist/snag-opera-*.zip dist/snag-firefox-*.zip dist/snag-firefox-*.xpi dist/latest.json)
+          FILES=(dist/snag-chrome-${{ steps.v.outputs.version }}.zip dist/snag-chrome-webstore-*.zip dist/snag-edge-${{ steps.v.outputs.version }}.zip dist/snag-opera-*.zip dist/snag-firefox-*.zip dist/snag-firefox-*.xpi dist/snag-source-${{ steps.v.outputs.version }}.zip dist/latest.json)
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "${FILES[@]}" --clobber
           else

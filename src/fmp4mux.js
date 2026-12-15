@@ -1,4 +1,4 @@
-/*! Snag — Media Downloader · © 2026 Molla Music Group. All rights reserved. Built by Molla Music Group. */
+/*! Snag — Media Downloader · © 2026 Molla Music Group · SPDX-License-Identifier: GPL-3.0-or-later */
 // Streaming muxer: combines a fragmented-MP4 video track and a fragmented-MP4 audio track
 // (DASH / CMAF / HLS-fMP4) into ONE fragmented MP4 — no re-encoding, constant memory.
 //   init  = ftyp + moov(mvhd, trak#1 video, trak#2 audio, mvex(trex#1, trex#2))
