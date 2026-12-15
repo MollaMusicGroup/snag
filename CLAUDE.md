@@ -35,7 +35,7 @@ src/                 the extension (loads unpacked as-is = "dev" build)
   lib/               third-party, vendored, never edit: ffmpeg, ffmpeg-core, mux.min.js, ejs, fflate.js
 scripts/             build.mjs, check.mjs, release-notes.mjs, latest-json.mjs, install-gifs/ (docs/install/*.gif generator, English + Arabic)
 tests/               smoke_chromium.py, smoke_firefox.py, fixtures/ (file, HLS, audio pages)
-site/                snag.mollamusic.co — static site, deployed by Cloudflare Pages' Git integration (output dir `site`, no build step; strict CSP in _headers, no inline JS/CSS)
+site/                snag.mollamusic.co — static site served by a Cloudflare Worker (wrangler.jsonc → assets ./site; Workers Builds: no build command, deploy `npx wrangler deploy`; strict CSP in _headers, no inline JS/CSS)
 docs/                INSTALLATION.md + INSTALLATION.ar.md (+ install/*.gif, *.ar.gif), ARCHITECTURE.md, BROWSERS.md, RELEASING.md, TESTING.md, YOUTUBE.md
 .github/workflows/   release.yml (v* tags) — the only workflow: builds chrome, edge, firefox and publishes the GitHub release
 ```

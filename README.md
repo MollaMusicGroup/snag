@@ -29,7 +29,7 @@ Load `src/` unpacked for development; it behaves like the full `chrome` build.
 |---|---|
 | [CLAUDE.md](CLAUDE.md) | Working rules, layout, conventions (for people and AI assistants) |
 | [docs/INSTALLATION.md](docs/INSTALLATION.md), [docs/INSTALLATION.ar.md](docs/INSTALLATION.ar.md) | Manual install (English, Arabic) for Chrome, Edge, Opera, Opera GX, Firefox (with GIFs) |
-| [docs/WEBSITE.md](docs/WEBSITE.md) | The snag.mollamusic.co site in `site/` and its Cloudflare Pages setup |
+| [docs/WEBSITE.md](docs/WEBSITE.md) | The snag.mollamusic.co site in `site/` and its Cloudflare setup |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Contexts, messages, jobs, download paths, updater |
 | [docs/BROWSERS.md](docs/BROWSERS.md) | Support matrix, store policies, API differences, browsers to add |
 | [docs/YOUTUBE.md](docs/YOUTUBE.md) | Clients, solver, playlists, debugging |

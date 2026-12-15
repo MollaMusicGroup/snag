@@ -1,28 +1,28 @@
 # Website (snag.mollamusic.co)
 
-Static site in `site/`: `index.html`, `style.css`, `site.js`, `img/`, `fonts/` (DM Sans, OFL). No build step, no framework, no third-party requests except `api.github.com` (latest release → download links and version).
+Static site in `site/`, served by a Cloudflare Worker: `index.html`, `style.css`, `site.js`, `img/`, `fonts/` (DM Sans, OFL). No build step, no framework, no third-party requests except `api.github.com` (latest release → download links and version).
 
-## Deploy on Cloudflare Pages
+## Deploy on Cloudflare
 
-Deployed from the Cloudflare dashboard with its Git integration: Workers & Pages → Create → Pages → Connect to Git → `MollaMusicGroup/snag`.
+The site is a Cloudflare Worker with static assets, connected to this repository in the dashboard (Workers & Pages → snag → Settings → Build). `wrangler.jsonc` points the Worker at `site/`; `_headers` and `404.html` are honoured.
 
 | Setting | Value |
 |---|---|
 | Production branch | `main` |
-| Framework preset | None |
-| Build command | *(empty)* |
-| Build output directory | `site` |
+| Build command | *(empty)* — the site has no build step; `npm run build` builds the extension and fails there (no `zip`) |
+| Deploy command | `npx wrangler deploy` |
+| Root directory | `/` |
+| Build watch paths, include | `site/*`, `wrangler.jsonc` (so extension-only commits don't redeploy) |
 
-Every push to `main` redeploys; other branches get preview URLs. Nothing in this repository deploys the site.
+The Worker's name in the dashboard must match `"name"` in `wrangler.jsonc` (`snag`).
 
-Local preview: `npx wrangler pages dev site`, or any static server started in `site/`.
+Local preview: `npx wrangler dev`.
 
 ## Custom domain
 
-Pages project → Custom domains → Set up a domain → `snag.mollamusic.co`.
+Worker → Settings → Domains & Routes → Add → Custom domain → `snag.mollamusic.co`.
 
-- `mollamusic.co` on Cloudflare DNS: Cloudflare adds the `CNAME snag → snag.pages.dev` record itself.
-- DNS elsewhere: add `CNAME snag → <project>.pages.dev` at your DNS host, then finish verification in the dashboard.
+`mollamusic.co` must be a zone on the same Cloudflare account; Cloudflare creates the DNS record and certificate itself.
 
 ## What the page depends on
 

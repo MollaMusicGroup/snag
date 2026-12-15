@@ -1,0 +1,10 @@
+// Cloudflare Worker that serves the website in site/ as static assets (snag.mollamusic.co).
+// Deployed by Workers Builds: build command empty, deploy command `npx wrangler deploy`. See docs/WEBSITE.md.
+{
+  "name": "snag",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./site",
+    "not_found_handling": "404-page"
+  }
+}
