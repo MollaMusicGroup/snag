@@ -1,5 +1,6 @@
 <!doctype html>
-<html lang="en">
+<!-- Snag — © 2026 Molla Music Group. Built by Molla Music Group. -->
+<html lang="en" data-theme="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -8,7 +9,7 @@
 </head>
 <body>
 <header class="top">
-  <div class="brand"><img src="../icons/icon32.png" alt=""><span>Snag</span></div>
+  <div class="brand"><img id="brand-logo" class="brand-logo" alt="Molla" hidden><span class="sep" hidden></span><img id="brand-icon" src="../icons/icon32.png" alt=""><span>Snag</span></div>
   <nav class="tabs" role="tablist" aria-label="Views">
     <button class="tab active" data-view="media" role="tab">This page<b id="cnt-media" class="count" hidden></b></button>
     <button class="tab" data-view="jobs" role="tab">Downloads<b id="cnt-jobs" class="count" hidden></b></button>
@@ -54,7 +55,23 @@
 
   <!-- ───── settings ───── -->
   <section id="view-settings" class="view" aria-label="Settings">
-    <div class="group" id="features">
+    <nav class="subtabs" role="tablist" aria-label="Settings sections">
+      <button data-stab="general" role="tab">General</button>
+      <button data-stab="features" role="tab">Features</button>
+      <button data-stab="files" role="tab">Files</button>
+      <button data-stab="downloads" role="tab">Downloads</button>
+      <button data-stab="sites" role="tab">Blocked sites</button>
+      <button data-stab="about" role="tab">About</button>
+    </nav>
+
+    <div class="group" data-stab="general">
+      <h3>Appearance</h3>
+      <div class="seg theme" id="s-theme" role="radiogroup" aria-label="Theme">
+        <button data-theme="system">System</button><button data-theme="dark">Dark</button><button data-theme="light">Light</button>
+      </div>
+    </div>
+
+    <div class="group" id="features" data-stab="features">
       <h3>Features</h3>
       <p class="hint">Turn off anything you don't use. Changes apply right away.</p>
       <div class="feat-list">
@@ -75,7 +92,7 @@
       </div>
     </div>
 
-    <div class="group">
+    <div class="group" data-stab="sites">
       <h3>Blocked websites</h3>
       <p class="hint">Snag ignores these sites completely. <b class="code">xxx.com</b> blocks that site, <b class="code">*.xxx.com</b> also blocks every subdomain, and <b class="code">*</b> works as a wildcard anywhere.</p>
       <div id="block-list"></div>
@@ -86,7 +103,7 @@
       <button id="btn-block-current" class="text-btn">Block the site in the current tab</button>
     </div>
 
-    <div class="group">
+    <div class="group" data-stab="general">
       <h3>Audio</h3>
       <label class="field">Main button downloads
         <select id="s-mode">
@@ -105,7 +122,7 @@
       <p class="hint">Snag always takes the best audio stream on offer. Converting can't add quality the source doesn't have.</p>
     </div>
 
-    <div class="group">
+    <div class="group" data-stab="files">
       <h3>File names</h3>
       <label class="field">Name pattern
         <input id="s-template" type="text" spellcheck="false">
@@ -118,7 +135,7 @@
       <p class="hint">Example: <span id="tpl-preview" class="example"></span></p>
     </div>
 
-    <div class="group">
+    <div class="group" data-stab="files">
       <h3>Where files go</h3>
       <div class="radio-list" id="s-target">
         <label><input type="radio" name="target" value="downloads"><span><b>Downloads folder</b><small>Optionally inside a sub-folder</small></span></label>
@@ -141,7 +158,7 @@
       </div>
     </div>
 
-    <div class="group">
+    <div class="group" data-stab="downloads">
       <h3>Downloading</h3>
       <label class="field">Downloads at the same time
         <select id="s-par"><option>1</option><option>2</option><option>3</option><option>4</option><option>6</option></select>
@@ -149,7 +166,7 @@
       <p class="hint">Waiting downloads start as soon as a slot frees up. Unfinished downloads pick up again after Chrome restarts.</p>
     </div>
 
-    <div class="group">
+    <div class="group" data-stab="downloads">
       <h3>Streams</h3>
       <label class="switch"><input id="s-mp4" type="checkbox"><span class="knob"></span>Save streams as MP4</label>
       <label class="field"><span>Parallel downloads per stream: <b id="conc-val"></b></span>
@@ -159,7 +176,14 @@
         <input id="s-min" type="number" min="0" step="50">
       </label>
     </div>
-    <p class="hint center">Snag 1.6 · everything included, no account</p>
+    <div class="group about" data-stab="about">
+      <img class="about-logo" id="about-logo" alt="Molla Music Group" hidden>
+      <h3>Snag <span id="about-version"></span></h3>
+      <p class="hint">Media downloader for Chrome. Everything included, no account, no tracking.</p>
+      <p><b>© 2026 Molla Music Group.</b> Built by Molla Music Group.</p>
+      <p class="hint">Includes open-source components: FFmpeg (ffmpeg.wasm), mux.js, yt-dlp’s challenge solver (ejs), meriyah, astring and the DM Sans typeface. See NOTICE.md in the extension folder.</p>
+    </div>
+    <p class="legal">© 2026 Molla Music Group · Built by Molla Music Group</p>
   </section>
 </main>
 

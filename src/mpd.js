@@ -1,3 +1,4 @@
+/*! Snag — Media Downloader · © 2026 Molla Music Group. All rights reserved. Built by Molla Music Group. */
 // MPEG-DASH (.mpd) parser — static manifests, SegmentTemplate (+Timeline), SegmentList, SegmentBase/BaseURL.
 // Needs DOMParser (offscreen document / extension pages).
 

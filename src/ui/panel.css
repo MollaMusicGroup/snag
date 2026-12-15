@@ -1,3 +1,4 @@
+/*! Snag — Media Downloader · © 2026 Molla Music Group. Built by Molla Music Group. */
 @font-face {
   font-family: "DM Sans";
   src: url(fonts/dm-sans-latin-wght-normal.woff2) format("woff2-variations");
@@ -31,8 +32,7 @@
   --font: "DM Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", "Noto Sans Arabic", sans-serif;
   color-scheme: dark;
 }
-@media (prefers-color-scheme: light) {
-  :root {
+:root[data-theme="light"] {
     --night: #ffffff;
     --panel: #f4f4f4;
     --raise: #ebebeb;
@@ -47,7 +47,7 @@
     --overlay: rgba(0, 0, 0, .35);
     color-scheme: light;
   }
-}
+
 
 * { box-sizing: border-box; }
 html, body { margin: 0; background: var(--night); color: var(--text); font: 400 13.5px/1.45 var(--font); -webkit-font-smoothing: antialiased; }
@@ -281,3 +281,19 @@ input[type=range] { accent-color: var(--accent); width: 100%; }
 html, body { overflow: hidden; }
 body.mode-tab { overflow: auto; }
 main { overflow-x: hidden; overscroll-behavior: contain; }
+
+/* ── 1.7: settings sub-tabs, brand, about ── */
+.subtabs { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 2px 12px; }
+.subtabs button { border: 1px solid var(--line); background: none; color: var(--muted); border-radius: 999px; padding: 4px 11px; font-size: 12.5px; font-weight: 600; }
+.subtabs button:hover { color: var(--text); }
+.subtabs button[aria-selected="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+#view-settings .group[data-stab] { display: none; }
+#view-settings .group[data-stab].shown { display: grid; }
+.brand-logo { height: 18px; width: auto; display: block; }
+.brand .sep { width: 1px; height: 16px; background: var(--line); }
+.about { text-align: center; justify-items: center; }
+.about .about-logo { height: 34px; width: auto; margin: 4px 0; }
+.about p { margin: 0; }
+.legal { font-size: 11.5px; color: var(--muted); text-align: center; margin: 6px 0 2px; }
+.seg.theme { width: 100%; }
+.seg.theme button { flex: 1; padding: 6px 0; }

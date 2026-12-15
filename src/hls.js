@@ -1,3 +1,4 @@
+/*! Snag — Media Downloader · © 2026 Molla Music Group. All rights reserved. Built by Molla Music Group. */
 // Minimal, dependency-free HLS playlist parser.
 
 function parseAttrs(s) {

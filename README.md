@@ -1,7 +1,16 @@
-# Snag — Media Downloader (v1.6.2)
+# Snag — Media Downloader (v1.7)
+
+© 2026 Molla Music Group. Built by Molla Music Group.
 
 Install: unzip → chrome://extensions → Developer mode → "Load unpacked" → pick this folder
 (if you had v1.0 loaded, remove it first or click its reload ↻ button after replacing the folder).
+
+## New in 1.7
+- Molla logo in the header and About (light mode: logo-variant-3, dark mode: logo-variant-7 from brand.molla.me,
+  downloaded once and kept for offline use; falls back to the Snag icon if the brand site can't be reached).
+- Settings split into tabs: General · Features · Files · Downloads · Blocked sites · About.
+- Appearance switch: System / Dark / Light.
+- Copyright: About page, footer, manifest author, a header in every source file, NOTICE.md with third-party licences.
 
 ## Fixed in 1.6.2
 - Turning a switch on in Settings could scroll the whole popup and leave the bottom blank — fixed.

@@ -1,3 +1,4 @@
+/*! Snag — Media Downloader · © 2026 Molla Music Group. All rights reserved. Built by Molla Music Group. */
 // Message API: { id, input } → { id, output } | { id, error }
 // input follows yt-dlp/ejs: { type: 'player', player, requests: [{ type: 'n'|'sig', challenges: [...] }], output_preprocessed }
 //                        or { type: 'preprocessed', preprocessed_player, requests }

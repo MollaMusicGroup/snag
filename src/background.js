@@ -1,3 +1,4 @@
+/*! Snag — Media Downloader · © 2026 Molla Music Group. All rights reserved. Built by Molla Music Group. */
 import { getSettings, saveSettings, applyTemplate, sanitizeFolder, sanitizeName, hostOf, folderFor, smartTags, hostBlocked, DEFAULT_SETTINGS } from './shared.js';
 
 /* settings cache (webRequest listeners need answers synchronously) */

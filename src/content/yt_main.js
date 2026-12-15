@@ -1,3 +1,4 @@
+/*! Snag — Media Downloader · © 2026 Molla Music Group. All rights reserved. Built by Molla Music Group. */
 // Runs in YouTube's page context. Reads video details + stream formats and hands them to the extension.
 // Strategy: 1) ask YouTube's own player API for a client that returns direct (un-ciphered) stream URLs,
 //           2) fall back to any direct URLs in the web player's response.

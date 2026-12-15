@@ -1,9 +1,9 @@
 {
   "manifest_version": 3,
-  "name": "Snag \u2014 Media Downloader",
+  "name": "Snag — Media Downloader",
   "short_name": "Snag",
-  "version": "1.6.2",
-  "description": "Detects video & audio on any page (incl. YouTube) and downloads it \u2014 previews, HLS to MP4, WAV/FLAC/MP3 conversion, custom folders & names, real progress.",
+  "version": "1.7.0",
+  "description": "Detects and downloads video and audio on any page — YouTube, 4K streams, audio conversion. Built by Molla Music Group.",
   "permissions": [
     "tabs",
     "downloads",
@@ -102,5 +102,7 @@
     "pages": [
       "sandbox/solver.html"
     ]
-  }
+  },
+  "author": "Molla Music Group",
+  "homepage_url": "https://molla.me"
 }

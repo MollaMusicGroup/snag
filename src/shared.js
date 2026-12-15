@@ -1,3 +1,4 @@
+/*! Snag — Media Downloader · © 2026 Molla Music Group. All rights reserved. Built by Molla Music Group. */
 // Shared helpers for background, offscreen and UI.
 
 export const DEFAULT_SETTINGS = {
@@ -19,6 +20,7 @@ export const DEFAULT_SETTINGS = {
   // feature switches (Settings → Features)
   featYouTube: true, featPlaylists: true, featStreams: true, featFiles: true,
   featPreview: true, featAudioCheck: false, featClip: true, featExtras: true, featTags: true, featContextMenu: true,
+  theme: 'system',                  // 'system' | 'dark' | 'light'
   blocklist: [],                    // ['xxx.com', '*.xxx.com', 'ads*.example.*']                  // retry network failures twice
   siteFolders: [],                  // [{ host: 'vimeo.com', folder: 'Snag/Vimeo' }]
   recentFolders: []

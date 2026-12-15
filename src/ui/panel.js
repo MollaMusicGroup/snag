@@ -1,3 +1,4 @@
+/*! Snag — Media Downloader · © 2026 Molla Music Group. All rights reserved. Built by Molla Music Group. */
 import { getSettings, saveSettings, formatBytes, formatDuration, applyTemplate, sanitizeFolder, folderFor, smartTags, normalizeHostPattern, hostBlocked } from '../shared.js';
 import { getDirHandle, setDirHandle, clearDirHandle, dirPermission } from '../fsdir.js';
 import { openPreview, stopPreview } from './preview.js';
@@ -7,6 +8,63 @@ const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const send = msg => chrome.runtime.sendMessage(msg);
 const mode = new URLSearchParams(location.search).get('mode') || 'popup';
 document.body.classList.add('mode-' + mode);
+
+/* ───────────── theme (System / Dark / Light) ───────────── */
+const sysLight = matchMedia('(prefers-color-scheme: light)');
+function applyTheme(pref) {
+  const t = pref === 'light' || pref === 'dark' ? pref : (sysLight.matches ? 'light' : 'dark');
+  document.documentElement.dataset.theme = t;
+  try { localStorage.setItem('snag-theme', pref || 'system'); } catch {}
+  showLogo(t);
+}
+sysLight.addEventListener('change', () => applyTheme(settings?.theme || 'system'));
+// apply the last choice synchronously so the popup never flashes the wrong colours
+(() => { let pref = 'system'; try { pref = localStorage.getItem('snag-theme') || 'system'; } catch {}
+  document.documentElement.dataset.theme = pref === 'light' || pref === 'dark' ? pref : (sysLight.matches ? 'light' : 'dark'); })();
+
+/* ───────────── Molla logo (fetched once, kept for offline use) ───────────── */
+const LOGOS = { light: 'https://brand.molla.me/logos/logo-variant-3.svg', dark: 'https://brand.molla.me/logos/logo-variant-7.svg' };
+async function logoFor(theme) {
+  const key = 'logo:' + theme;
+  const cached = (await chrome.storage.local.get(key))[key];
+  if (cached) return cached;
+  try {
+    const r = await fetch(LOGOS[theme], { cache: 'force-cache' });
+    const svg = r.ok ? await r.text() : '';
+    if (/<svg[\s>]/i.test(svg)) {
+      const url = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+      chrome.storage.local.set({ [key]: url });
+      return url;
+    }
+  } catch {}
+  return LOGOS[theme];                                 // let <img> try the network directly
+}
+async function showLogo(theme) {
+  const url = await logoFor(theme);
+  for (const [id, withIcon] of [['brand-logo', true], ['about-logo', false]]) {
+    const img = document.getElementById(id);
+    if (!img) continue;
+    img.onload = () => {
+      img.hidden = false;
+      if (withIcon) { document.getElementById('brand-icon').hidden = true; document.querySelector('.brand .sep').hidden = false; }
+    };
+    img.onerror = () => {
+      img.hidden = true;
+      if (withIcon) { document.getElementById('brand-icon').hidden = false; document.querySelector('.brand .sep').hidden = true; }
+    };
+    img.src = url;
+  }
+}
+
+/* ───────────── settings sub-tabs ───────────── */
+function showSubtab(name) {
+  $$('.subtabs button').forEach(b => b.setAttribute('aria-selected', String(b.dataset.stab === name)));
+  $$('#view-settings .group[data-stab]').forEach(g => g.classList.toggle('shown', g.dataset.stab === name));
+  try { localStorage.setItem('snag-subtab', name); } catch {}
+}
+$$('.subtabs button').forEach(b => b.onclick = () => { showSubtab(b.dataset.stab); $('main').scrollTop = 0; });
+showSubtab((() => { try { return localStorage.getItem('snag-subtab') || 'general'; } catch { return 'general'; } })());
+$('#about-version').textContent = chrome.runtime.getManifest().version;
 
 let settings, tabId, windowId, media = [], jobs = [], dirHandle = null, currentUrl = '';
 let showDownloaded = false;
@@ -585,6 +643,7 @@ function renderSettings() {
   $('#s-conc').value = settings.concurrency; $('#conc-val').textContent = settings.concurrency;
   $('#s-min').value = settings.minSizeKB;
   $('#s-mode').value = settings.defaultMode;
+  $$('#s-theme button').forEach(b => b.classList.toggle('on', b.dataset.theme === (settings.theme || 'system')));
   $$('[data-feat]').forEach(i => { i.checked = !!settings[i.dataset.feat]; });
   const bl = $('#block-list'); bl.innerHTML = '';
   (settings.blocklist || []).forEach((p, i) => {
@@ -619,6 +678,7 @@ $('#s-mp4').onchange = e => update({ hlsToMp4: e.target.checked });
 $('#s-conc').oninput = e => update({ concurrency: Number(e.target.value) });
 $('#s-min').onchange = e => update({ minSizeKB: Math.max(0, Number(e.target.value) || 0) });
 $('#s-mode').onchange = e => update({ defaultMode: e.target.value });
+$$('#s-theme button').forEach(b => b.onclick = async () => { await update({ theme: b.dataset.theme }); applyTheme(b.dataset.theme); });
 $$('[data-feat]').forEach(i => i.onchange = async () => { await update({ [i.dataset.feat]: i.checked }); cardState.clear(); $('#media-list').innerHTML = ''; renderMedia(); });
 const addBlock = async raw => {
   const p = normalizeHostPattern(raw);
@@ -666,6 +726,7 @@ if (mode !== 'tab') {
 
 (async () => {
   settings = await getSettings();
+  applyTheme(settings.theme || 'system');
   dirHandle = await getDirHandle();
   renderSettings();
   await Promise.all([loadMedia(), loadJobs()]);

@@ -1,3 +1,4 @@
+/*! Snag — Media Downloader · © 2026 Molla Music Group. All rights reserved. Built by Molla Music Group. */
 // Audio analysis on mono Float32 PCM: real bandwidth (lossy-encode detection), tempo (BPM) and musical key.
 
 function fftPow(re, im) { // in-place radix-2 FFT; returns nothing, re/im overwritten

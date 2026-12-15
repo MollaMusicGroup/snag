@@ -1,3 +1,4 @@
+/*! Snag — Media Downloader · © 2026 Molla Music Group. All rights reserved. Built by Molla Music Group. */
 // Isolated-world relay between yt_main.js (page context) and the extension.
 window.addEventListener('message', e => {
   if (e.source !== window) return;

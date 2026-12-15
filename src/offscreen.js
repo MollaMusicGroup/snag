@@ -1,3 +1,4 @@
+/*! Snag — Media Downloader · © 2026 Molla Music Group. All rights reserved. Built by Molla Music Group. */
 import { isMaster, parseMaster, parseMedia } from './hls.js';
 import { getDirHandle, dirPermission, uniqueFile } from './fsdir.js';
 import { makeAudio, mux, cut, abortFF, analyzeAudio, FF_LIMIT } from './ff.js';
