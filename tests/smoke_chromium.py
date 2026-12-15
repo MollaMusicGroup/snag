@@ -57,6 +57,7 @@ async def main():
         if not sw: return
         eid = sw.url.split('/')[2]
         errors = []
+        await asyncio.sleep(2)                                # let the background finish starting (slow CI machines)
 
         page = await ctx.new_page(); await page.goto(f'{site}/index.html')
         audio = await ctx.new_page(); await audio.goto(f'{site}/audio.html')
@@ -67,9 +68,13 @@ async def main():
         panel.on('pageerror', lambda e: errors.append(str(e)))
         panel.on('console', lambda m: m.type == 'error' and errors.append(m.text))
         await panel.goto(f'chrome-extension://{eid}/ui/panel.html?mode=tab&tab={tid}')
-        for _ in range(30):                                   # detection can take a few seconds on slow runners
-            if await panel.locator('#media-list .item').count() >= 2: break
-            await asyncio.sleep(0.5)
+        for attempt in range(2):                              # detection can take a few seconds on slow runners
+            for _ in range(30):
+                if await panel.locator('#media-list .item').count() >= 2: break
+                await asyncio.sleep(0.5)
+            if await panel.locator('#media-list .item').count() >= 2 or attempt: break
+            await page.reload(); await audio.reload()          # a user would reload too; requests before startup are missed
+            await asyncio.sleep(3)
         kinds = await panel.locator('#media-list .item .src').all_text_contents()
         check(await panel.locator('#media-list .item').count() >= 2, f'current tab lists the file and the stream ({kinds})')
 

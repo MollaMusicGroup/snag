@@ -45,6 +45,7 @@ site = f'http://127.0.0.1:{serve(ROOT / "fixtures")}'
 downloads = tempfile.mkdtemp(prefix='snag-dl-')
 opts = Options()
 opts.add_argument('-headless')
+opts.add_argument('-remote-allow-system-access')   # needed to open moz-extension:// pages from the chrome context
 opts.set_preference('extensions.webextensions.uuids', json.dumps({GECKO_ID: EXT_UUID}))  # fixed moz-extension:// host
 opts.set_preference('media.autoplay.default', 0)
 opts.set_preference('browser.download.folderList', 2)
@@ -63,13 +64,23 @@ try:
     driver.switch_to.new_window('tab'); driver.get(f'{site}/audio.html')
     time.sleep(4)
 
-    driver.switch_to.new_window('tab')
-    driver.get(f'{base}/ui/panel.html?mode=tab')
+    def open_ext(url):
+        # Firefox refuses WebDriver navigation to moz-extension:// pages, so open them as the browser itself would
+        before = set(driver.window_handles)
+        with driver.context(driver.CONTEXT_CHROME):
+            driver.execute_script(
+                "gBrowser.selectedTab = gBrowser.addTab(arguments[0], { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal() });", url)
+        handle = wait(lambda: next(iter(set(driver.window_handles) - before), None), timeout=10)
+        driver.switch_to.window(handle)
+        wait(lambda: driver.execute_script('return document.readyState') == 'complete', timeout=10)
+
+    open_ext(f'{base}/ui/panel.html?mode=tab')
     time.sleep(1)
     tid = driver.execute_async_script(
         f"const done = arguments[arguments.length - 1]; chrome.tabs.query({{url: '{site}/index.html'}}).then(t => done(t[0]?.id));")
     check(bool(tid), 'panel can query tabs')
-    driver.get(f'{base}/ui/panel.html?mode=tab&tab={tid}')
+    driver.close()
+    open_ext(f'{base}/ui/panel.html?mode=tab&tab={tid}')
 
     items = wait(lambda: len(driver.find_elements(By.CSS_SELECTOR, '#media-list .item')) >= 2 and driver.find_elements(By.CSS_SELECTOR, '#media-list .item'))
     check(bool(items), 'current tab lists the file and the stream')
