@@ -1,7 +1,10 @@
-# Snag — Media Downloader (v1.6.1)
+# Snag — Media Downloader (v1.6.2)
 
 Install: unzip → chrome://extensions → Developer mode → "Load unpacked" → pick this folder
 (if you had v1.0 loaded, remove it first or click its reload ↻ button after replacing the folder).
+
+## Fixed in 1.6.2
+- Turning a switch on in Settings could scroll the whole popup and leave the bottom blank — fixed.
 
 ## Fixed in 1.6.1
 - Streams inside embedded players (e.g. a movie site embedding vidfast.vc with video on goldenkite/limesail) were missed:

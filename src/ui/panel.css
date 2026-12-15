@@ -167,8 +167,8 @@ input[type=text]:focus, input[type=number]:focus, select:focus { border-color: v
 .name-row:focus-within { border-color: var(--accent); }
 .name-row input { border: 0 !important; background: none; }
 .name-row .ext { color: var(--muted); padding-right: 10px; font-weight: 650; }
-.switch { display: flex; align-items: center; gap: 10px; cursor: pointer; font-size: 13px; color: var(--text); }
-.switch input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.switch { position: relative; display: flex; align-items: center; gap: 10px; cursor: pointer; font-size: 13px; color: var(--text); }
+.switch input { position: absolute; left: 0; top: 0; opacity: 0; width: 1px; height: 1px; margin: 0; pointer-events: none; }
 .knob { width: 34px; height: 20px; border-radius: 10px; background: var(--line); position: relative; flex: none; transition: background .15s; }
 .knob::after { content: ""; position: absolute; top: 3px; left: 3px; width: 14px; height: 14px; border-radius: 50%; background: var(--text); transition: transform .15s; }
 .switch input:checked + .knob { background: var(--accent); }
@@ -276,3 +276,8 @@ input[type=range] { accent-color: var(--accent); width: 100%; }
 #block-list { display: grid; gap: 4px; }
 #block-list:empty { display: none; }
 .item.no-preview .thumb { cursor: default; } .item.no-preview .thumb .play { display: none; }
+
+/* only <main> scrolls — the popup window itself must never scroll (focusing a control used to shift the whole page) */
+html, body { overflow: hidden; }
+body.mode-tab { overflow: auto; }
+main { overflow-x: hidden; overscroll-behavior: contain; }
